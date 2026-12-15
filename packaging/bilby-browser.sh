@@ -1,6 +1,7 @@
 #!/bin/sh
 # Bilby Browser launcher.
-#   bilby-browser                 start (where: the "where" setting, default "desk" = Muse's desk if it's on, else hidden)
+#   bilby-browser --mine          your own copy, on your screen (the app-menu icon): your sign-ins and extensions, no API
+#   bilby-browser                 Muse's copy (where: the "where" setting, default "desk" = Muse's desk if it's on, else hidden)
 #   bilby-browser --show          start on your own screen
 #   bilby-browser --headless      start on an invisible display (Xvfb)
 #   bilby-browser vault add REF --site example.com     save a sign-in (asks for username and password)
@@ -45,12 +46,17 @@ if [ -f "$CONF/settings.json" ]; then
   where="$w"
 fi
 for a in "$@"; do
-  case "$a" in --show) where=screen ;; --headless) where=hidden ;; esac
+  case "$a" in --show) where=screen ;; --headless) where=hidden ;; --mine) where=mine ;; esac
 done
 
 hidden() { exec xvfb-run -a -s "-screen 0 1600x1000x24" "$APP" --headless "$@"; }
 
 case "$where" in
+  mine)
+    # X11 (XWayland) so extension pop-ups open right under their buttons; Wayland can't place them.
+    if [ -z "${DISPLAY:-}" ]; then echo "Your Bilby Browser needs your desktop (no display found)."; exit 1; fi
+    unset BILBY_BROWSER_HEADLESS
+    exec "$APP" --ozone-platform=x11 "$@" ;;
   desk)
     if [ -S /tmp/.X11-unix/X7 ] && [ -f "$DESK_XAUTH" ]; then
       unset WAYLAND_DISPLAY

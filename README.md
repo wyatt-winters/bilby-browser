@@ -1,4 +1,4 @@
-# Bilby Browser 0.2.0
+# Bilby Browser 0.3.0
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
@@ -22,6 +22,25 @@ A dark, Brave-style browser with Bilby's own touches:
   fingerprint protection, filter lists, sites with Shields down), Muse approvals, and clearing data.
   Bilby's own pages are off-limits to Muse.
 
+## Two copies: yours and Muse's
+
+* **Yours:** the **Bilby Browser** icon in the app menu (`bilby-browser --mine`). It opens on your screen,
+  keeps its own sign-ins, history and bookmarks (in `~/.local/share/bilby-browser/mine`), saves downloads to
+  `~/Downloads`, and takes **extensions**. It has no control API, so Muse can't drive it or read it.
+  Clicking the icon again opens a new tab. Right-click the icon for **New private tab**.
+* **Muse's:** the background service. It runs on Muse's desk (or hidden), has the control API, and has no
+  extensions: an extension can read and change every page, and those are the pages Muse acts on for you.
+  To watch or take over, look at Muse's desk.
+
+## Extensions (your copy)
+
+* **Menu → Extensions** (`bilby://extensions`) lists them, with **Get extensions** (the Chrome Web Store)
+  and **Remove**. On the Web Store, **Add to Chrome** asks you first and shows what the extension can access.
+* Extension buttons sit next to the downloads button; their pop-ups open under them. Extension right-click
+  items show in the page menu. They update by themselves.
+* Manifest V3 extensions only (the same as Chrome now). They don't run in private tabs.
+* Your copy runs through XWayland so pop-ups can sit under their buttons; Wayland can't place them.
+
 ## Google Workspace
 
 * Google sign-in works: the browser presents itself as the Chrome it's built on.
@@ -36,7 +55,7 @@ A dark, Brave-style browser with Bilby's own touches:
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.2.0_amd64.deb
+sudo apt install ./bilby-browser_0.3.0_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 
@@ -45,7 +64,7 @@ It runs as a background service, so it's there whenever Muse needs it, and comes
   * `desk` (default): on Muse's desk when that's on, otherwise on an invisible display.
   * `hidden`: always invisible.
   * `screen`: on your own screen.
-* **To watch or take over:** open **Bilby Browser** from the app menu, or run `bilby-browser --show`.
+* **To watch or take over:** look at Muse's desk (the app-menu icon now opens your own copy).
   The strip at the top says **Bilby is driving** (teal). **Take over** (or Ctrl+Shift+T) pauses Muse.
   **Hand back to Bilby** lets it carry on from wherever you left the page.
 * **Approvals:** Allow / Deny / Allow for this site today popups appear in the browser window for orders

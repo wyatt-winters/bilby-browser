@@ -55,6 +55,23 @@ Page-side code runs in two places:
   accepts the browser. Meet uses PipeWire screen capture with KDE's picker. Notifications are allowed only
   for Gmail, Calendar, Chat and Meet.
 
+## 2c. Wyatt's own copy and extensions (0.3.0)
+
+* One Electron app, two modes. `--mine` (the app-menu icon) runs with its own user-data folder
+  (`~/.local/share/bilby-browser/mine`, config in `~/.config/bilby-browser/mine`), so the two copies never share
+  cookies and each has its own single-instance lock. Both folders sit inside the ones Muse's file guard already
+  blocks. The `mine` copy starts no control API, is always under human control, and saves to `~/Downloads`.
+* Why two processes: Muse's copy draws on Muse's desk (X display :7) or Xvfb; one process can't put windows on
+  two display servers, and before 0.3.0 the app-menu icon only focused Muse's window on a display Wyatt
+  wasn't looking at.
+* Extensions use `electron-chrome-web-store` (Web Store installs and updates, MV3 only, an approval dialog
+  before each install showing its permissions) and `electron-chrome-extensions` (chrome.tabs, chrome.action,
+  pop-ups, context menus). Both MIT. They're loaded only into the `mine` copy's main profile, never into
+  Muse's copy or private tabs.
+* The toolbar preload isn't sandboxed in the `mine` copy (it needs the extensions library to draw
+  `<browser-action-list>`); context isolation stays on, and the toolbar only ever loads our own local file.
+* The `mine` copy runs on XWayland so extension pop-up windows can be positioned under their buttons.
+
 ## 3. Control API design
 
 * JSON-RPC style: `POST /v1/call {"method","params"}`, or the same over `ws://127.0.0.1:8790/v1/ws` with

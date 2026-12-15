@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { app, BaseWindow, WebContentsView, session, ipcMain, Menu, clipboard, shell, protocol, net, nativeImage, desktopCapturer } = require('electron');
+const { app, BaseWindow, WebContentsView, session, ipcMain, Menu, clipboard, shell, protocol, net, nativeImage, desktopCapturer, dialog } = require('electron');
 const config = require('./config');
 const { Tab } = require('./tab');
 const { Blocker } = require('./blocker');
@@ -20,7 +20,8 @@ const argv = process.argv.slice(1);
 const HEADLESS = argv.includes('--headless') || process.env.BILBY_BROWSER_HEADLESS === '1';
 const PAGES = path.join(__dirname, 'pages');
 const ASSETS = path.join(__dirname, 'assets');
-const INTERNAL = new Set(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'about']);
+const INTERNAL = new Set(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'about', 'extensions']);
+const MINE = config.MINE;            // Wyatt's own copy: his screen, no API, extensions
 const PRIVATE = 'private';
 const WORKSPACE_NOTIFY = /(^|\.)(mail|calendar|chat|meet)\.google\.com$/;
 
@@ -33,7 +34,7 @@ for (const s of ['disable-background-networking', 'disable-component-update', 'd
   'disable-breakpad', 'no-pings', 'disable-sync', 'metrics-recording-only']) app.commandLine.appendSwitch(s);
 app.commandLine.appendSwitch('disable-features', 'AutofillServerCommunication,OptimizationHints,MediaRouter,Translate,InterestFeedContentSuggestions,PasswordManagerOnboarding');
 app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');   // Meet screen sharing on Wayland
-app.setName('Bilby Browser');
+app.setName(MINE ? 'Bilby Browser' : 'Bilby Browser (Muse)');
 app.setPath('userData', config.paths.data);
 protocol.registerSchemesAsPrivileged([{ scheme: 'bilby', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
@@ -46,7 +47,7 @@ class Manager {
     this.order = [];
     this.active = null;
     this.nextId = 1;
-    this.control = 'agent';            // "agent" | "human"
+    this.control = MINE ? 'human' : 'agent';   // "agent" | "human" (Wyatt's own copy is always his)
     this.waitingFor = null;            // why the toolbar says "Waiting for you"
     this.listeners = new Set();        // WebSocket clients for events
     this.downloads = [];
@@ -92,7 +93,10 @@ class Manager {
     const icon = nativeImage.createFromPath(path.join(ASSETS, 'bilby-256.png'));
     this.win = new BaseWindow({ width: 1440, height: 920, minWidth: 640, minHeight: 420, show: true, title: 'Bilby Browser',
       backgroundColor: '#0c0e12', icon });
-    this.ui = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'ui/preload.js'), contextIsolation: true, sandbox: true } });
+    // The toolbar is our own local file. In Wyatt's copy its preload also draws the extension buttons, which
+    // needs the extensions library, so that preload isn't sandboxed (context isolation stays on).
+    this.ui = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'ui/preload.js'), contextIsolation: true, sandbox: !MINE,
+      additionalArguments: MINE ? ['--bilby-mine', `--bilby-partition=${partition(this.settings().defaultProfile)}`] : [] } });
     this.ui.setBackgroundColor('#12151b');
     this.win.contentView.addChildView(this.ui);
     this.ui.webContents.loadFile(path.join(__dirname, 'ui/chrome.html'));
@@ -101,6 +105,7 @@ class Manager {
     this.ui.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && this.shortcut(input)) e.preventDefault(); });
     this.win.on('resize', () => this.layout());
     this.win.on('closed', () => { this.win = null; app.quit(); });
+    this.win.on('focus', () => this.paintUi());
     ipcMain.on('ui', (e, cmd, arg) => { if (e.sender === this.ui.webContents) this.uiCommand(cmd, arg); });
     ipcMain.handle('ui-ask', (e, cmd, arg) => (e.sender === this.ui.webContents ? this.uiAsk(cmd, arg) : null));
     ipcMain.handle('page-ask', (e, cmd, arg) => {
@@ -125,6 +130,7 @@ class Manager {
   showTab(tab) {
     for (const t of this.tabs.values()) if (t !== tab && !t.sleeping) this.detachView(t);
     if (tab.sleeping) tab.wake();
+    if (this.extensions && tab.extensible) { try { this.extensions.selectTab(tab.wc); } catch (_) { /* not tracked */ } }
     this.win.contentView.addChildView(tab.view);
     this.raiseUi();
     this.active = tab.id;
@@ -171,7 +177,7 @@ class Manager {
       fingerprint: s.fingerprint.normalize, zoom: live ? Math.round(100 * Math.pow(1.2, a.wc.getZoomLevel())) : 100,
       downloads: this.downloads.slice(-20), bookmarks: this.store.bookmarks.data.items.slice(0, 40),
       showBookmarks: barMode(s.showBookmarks) === 'always' || (barMode(s.showBookmarks) === 'newtab' && /^bilby:\/\/newtab/i.test(url)),
-      bookmarksMode: barMode(s.showBookmarks), find: this.find,
+      bookmarksMode: barMode(s.showBookmarks), find: this.find, mine: MINE, extensions: !!(this.extensions && a && a.extensible),
     });
   }
 
@@ -294,6 +300,7 @@ class Manager {
   }
 
   setControl(who) {
+    if (MINE) who = 'human';
     if (this.control === who) return;
     this.control = who;
     if (who === 'human') { const t = this.tabs.get(this.active); if (t && !t.sleeping) t.wc.focus(); }
@@ -333,9 +340,15 @@ class Manager {
       case 'downloads.show': shell.showItemInFolder(String(arg)); return true;
       case 'downloads.showFolder': shell.openPath(config.paths.downloads); return true;
       case 'lists.update': return this.blocker.update(true);
+      case 'extensions.list': return this.extensionList();
+      case 'extensions.remove': return this.removeExtension(String(arg));
+      case 'extensions.store': {
+        const t = [...this.tabs.values()].find((x) => !x.sleeping && x.wc === sender);
+        if (t) this.navigateHuman(t, 'https://chromewebstore.google.com/category/extensions'); return true;
+      }
       case 'clear': return this.clearData(arg);
-      case 'about': return { 'Bilby Browser': VERSION, Chromium: process.versions.chrome, Electron: process.versions.electron, V8: process.versions.v8,
-        'Control API': `127.0.0.1:${s.port}`, 'Profiles and data': config.paths.data, Downloads: config.paths.downloads };
+      case 'about': return { 'Bilby Browser': VERSION + (MINE ? ' (yours)' : " (Muse's)"), Chromium: process.versions.chrome, Electron: process.versions.electron, V8: process.versions.v8,
+        'Control API': MINE ? 'off (this is your own copy)' : `127.0.0.1:${s.port}`, 'Profiles and data': config.paths.data, Downloads: config.paths.downloads };
       default: throw new Error(`unknown ${cmd}`);
     }
   }
@@ -428,7 +441,7 @@ class Manager {
   }
 
   download(item, wc, profile) {
-    const dir = path.join(config.paths.downloads, profile === PRIVATE ? 'private' : profile);
+    const dir = MINE ? config.paths.downloads : path.join(config.paths.downloads, profile === PRIVATE ? 'private' : profile);
     fs.mkdirSync(dir, { recursive: true });
     const name = path.basename(item.getFilename()).replace(/[/\\]/g, '_') || 'download';
     let target = path.join(dir, name);
@@ -544,6 +557,85 @@ class Manager {
     }
   }
 
+  // ---- extensions (Wyatt's copy only) --------------------------------------------------------
+  // Chrome Web Store extensions, in Wyatt's own profile. Never in Muse's copy: an extension can read and change
+  // every page, and Muse's pages are where she acts as Wyatt. Private tabs don't get them either, like Chrome.
+  async setupExtensions() {
+    if (!MINE) return;
+    const { ElectronChromeExtensions } = require('electron-chrome-extensions');
+    const { installChromeWebStore, uninstallExtension } = require('electron-chrome-web-store');
+    const profile = this.settings().defaultProfile;
+    this.prepareSession(profile);
+    const ses = session.fromPartition(partition(profile));
+    this.extSession = ses;
+    this.uninstallExtension = (id) => uninstallExtension(id, { session: ses, extensionsPath: config.paths.extensions });
+    this.extensions = new ElectronChromeExtensions({
+      session: ses,
+      createTab: async (details) => {
+        const t = this.open({ url: details.url || 'bilby://newtab', profile, background: details.active === false });
+        return [t.wc, this.win];
+      },
+      selectTab: (wc) => { const t = this.tabByWc(wc); if (t) this.showTab(t); },
+      removeTab: (wc) => { const t = this.tabByWc(wc); if (t) this.close(t.id); },
+      createWindow: async (details) => {       // one window: a "new window" from an extension becomes a tab
+        const urls = [].concat(details.url || 'bilby://newtab');
+        for (const u of urls) this.open({ url: u, profile });
+        return this.win;
+      },
+      removeWindow: () => {},
+    });
+    ElectronChromeExtensions.handleCRXProtocol(this.ui.webContents.session);   // extension icons in the toolbar
+    this.extensions.on('browser-action-popup-created', () => this.paintUi());
+    for (const t of this.tabs.values()) this.tabCreated(t);
+    await installChromeWebStore({
+      session: ses, extensionsPath: config.paths.extensions, autoUpdate: true,
+      beforeInstall: async (d) => {
+        const perms = [...(d.manifest.permissions || []), ...(d.manifest.host_permissions || [])].map(String);
+        const all = perms.some((p) => p === '<all_urls>' || p.startsWith('*://') || p.startsWith('http'));
+        const r = await dialog.showMessageBox(this.win, {
+          type: 'question', buttons: ['Add extension', 'Cancel'], defaultId: 1, cancelId: 1, icon: d.icon,
+          title: 'Add extension', message: `Add "${d.localizedName}"?`,
+          detail: (all ? 'It can read and change everything on the websites you visit.\n' : '') +
+            (perms.length ? `It asks for: ${perms.slice(0, 12).join(', ')}${perms.length > 12 ? '…' : ''}` : 'It asks for no special permissions.'),
+        });
+        if (r.response === 0) setTimeout(() => this.paintUi(), 1500);
+        return { action: r.response === 0 ? 'allow' : 'deny' };
+      },
+    });
+    ses.extensions.on('extension-loaded', () => this.paintUi());
+    ses.extensions.on('extension-unloaded', () => this.paintUi());
+    log(`extensions: ${ses.extensions.getAllExtensions().length} loaded`);
+  }
+
+  tabCreated(tab) {
+    tab.extensible = !!(this.extensions && tab.profile !== PRIVATE && partition(tab.profile) === partition(this.settings().defaultProfile));
+    if (tab.extensible && this.win) { try { this.extensions.addTab(tab.wc, this.win); } catch (e) { log(`extensions: ${e.message}`); } }
+  }
+
+  extensionList() {
+    if (!this.extSession) return { available: false };
+    const list = this.extSession.extensions.getAllExtensions().map((e) => {
+      const m = e.manifest || {};
+      const icons = m.icons || {};
+      const best = Object.keys(icons).map(Number).sort((a, b) => b - a)[0];
+      return { id: e.id, name: e.name, version: e.version, description: m.description || '',
+        icon: best ? iconData(path.join(e.path, icons[best])) : '', fromStore: e.path.startsWith(config.paths.extensions) };
+    });
+    return { available: true, extensions: list };
+  }
+
+  async removeExtension(id) {
+    if (!this.extSession || !/^[a-p]{32}$/.test(id)) throw new Error('not an extension id');
+    const e = this.extSession.extensions.getExtension(id);
+    if (!e) return false;
+    const r = await dialog.showMessageBox(this.win, { type: 'question', buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1,
+      title: 'Remove extension', message: `Remove "${e.name}"?` });
+    if (r.response !== 0) return false;
+    await this.uninstallExtension(id);
+    this.paintUi();
+    return true;
+  }
+
   // Right-click menu on pages.
   contextMenu(tab, p) {
     const wc = tab.wc;
@@ -573,6 +665,9 @@ class Manager {
         { label: this.store.isBookmarked(wc.getURL()) ? 'Remove bookmark' : 'Bookmark this page', click: () => this.uiCommand('bookmark') },
         { type: 'separator' });
     }
+    if (this.extensions && tab.extensible) {
+      try { const ext = this.extensions.getContextMenuItems(wc, p); if (ext.length) items.push(...ext, { type: 'separator' }); } catch (_) { /* none */ }
+    }
     items.push({ label: 'Inspect', click: () => { wc.openDevTools({ mode: 'detach' }); wc.inspectElement(p.x, p.y); } });
     Menu.buildFromTemplate(items).popup({ window: this.win });
   }
@@ -581,6 +676,9 @@ class Manager {
 // Older settings files say true/false.
 function barMode(v) { return v === true ? 'always' : v === false ? 'never' : ['always', 'newtab', 'never'].includes(v) ? v : 'newtab'; }
 function partition(profile) { return profile === PRIVATE ? 'bilby-private' : `persist:${profile}`; }
+function iconData(f) {
+  try { const img = nativeImage.createFromPath(f); return img.isEmpty() ? '' : img.resize({ width: 48 }).toDataURL(); } catch (_) { return ''; }
+}
 function hostOf(u) { try { return new URL(u).hostname; } catch (_) { return ''; } }
 function keyName(input) {
   let k = input.key || '';
@@ -600,9 +698,13 @@ app.whenReady().then(async () => {
   global.bilby = m;
   await m.blocker.load();
   m.createWindow();
+  try { await m.setupExtensions(); } catch (e) { log(`extensions unavailable: ${e.message}`); }
   const n = m.restore();
-  const api = await startApi(m, { version: VERSION, headless: HEADLESS });
-  log(`ready: API on http://${api.host}:${api.port} (token in ${config.paths.token}), ${n} tab(s) restored, ${HEADLESS ? 'headless' : 'window shown'}`);
+  if (MINE) log(`ready: your own copy, ${n} tab(s) restored (no control API)`);
+  else {
+    const api = await startApi(m, { version: VERSION, headless: HEADLESS });
+    log(`ready: API on http://${api.host}:${api.port} (token in ${config.paths.token}), ${n} tab(s) restored, ${HEADLESS ? 'headless' : 'window shown'}`);
+  }
   if (process.env.BILBY_BROWSER_DEBUG_SHOT) setTimeout(async () => {   // development: what the toolbar really draws
     const img = await m.ui.webContents.capturePage(); fs.writeFileSync(process.env.BILBY_BROWSER_DEBUG_SHOT, img.toPNG());
     log('toolbar bounds ' + JSON.stringify(m.ui.getBounds()) + ' height ' + m.chromeHeight);
@@ -611,8 +713,17 @@ app.whenReady().then(async () => {
   setTimeout(() => m.blocker.update().then((r) => r.updated && log(`filter lists updated: ${r.updated}`)).catch(() => {}), 20000);
   setInterval(() => m.blocker.update().catch(() => {}), 6 * 3600 * 1000);
   // Links opened from other apps (if Bilby Browser is the default browser) open in a tab; that's Wyatt taking over.
-  const openLinks = (args) => { const urls = args.filter((a) => /^https?:\/\//i.test(a)); for (const u of urls) { m.setControl('human'); m.open({ url: u }); } return urls.length; };
+  const openLinks = (args) => {
+    const urls = args.filter((a) => /^https?:\/\//i.test(a));
+    for (const u of urls) { m.setControl('human'); m.open({ url: u }); }
+    if (args.includes('--private')) { m.open({ url: 'bilby://newtab', profile: PRIVATE }); return urls.length + 1; }
+    return urls.length;
+  };
   openLinks(argv);
-  app.on('second-instance', (_e, args) => { openLinks(args.slice(1)); if (m.win && !HEADLESS) { m.win.show(); m.win.focus(); } });
+  app.on('second-instance', (_e, args) => {
+    // Clicking the app icon again while it's open gives Wyatt a fresh tab, like Chrome's new window.
+    if (!openLinks(args.slice(1)) && MINE) m.open({ url: 'bilby://newtab' });
+    if (m.win && !HEADLESS) { if (m.win.isMinimized()) m.win.restore(); m.win.show(); m.win.focus(); }
+  });
 });
 app.on('window-all-closed', () => app.quit());

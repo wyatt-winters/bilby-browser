@@ -6,8 +6,16 @@ const path = require('path');
 const crypto = require('crypto');
 
 const HOME = os.homedir();
-const DATA = process.env.BILBY_BROWSER_DATA || path.join(HOME, '.local/share/bilby-browser');
-const CONF = process.env.BILBY_BROWSER_CONFIG || path.join(HOME, '.config/bilby-browser');
+// Two copies can run side by side:
+//   Muse's ("muse", the default): runs on Muse's desk or hidden, has the control API, Bilby drives.
+//   Wyatt's ("mine", started from the app menu): on his own screen, no API, his own sign-ins and extensions.
+// Each keeps its own data, so they never share cookies. Wyatt's lives in a "mine" folder inside the same
+// places, which Muse's file guard already keeps Muse out of.
+const MINE = process.env.BILBY_BROWSER_MODE === 'mine' || process.argv.includes('--mine');
+const BASE_DATA = process.env.BILBY_BROWSER_DATA || path.join(HOME, '.local/share/bilby-browser');
+const BASE_CONF = process.env.BILBY_BROWSER_CONFIG || path.join(HOME, '.config/bilby-browser');
+const DATA = MINE ? path.join(BASE_DATA, 'mine') : BASE_DATA;
+const CONF = MINE ? path.join(BASE_CONF, 'mine') : BASE_CONF;
 const FILES = process.env.BILBY_BROWSER_FILES || path.join(HOME, 'BilbyBrowser');
 
 const paths = {
@@ -18,8 +26,9 @@ const paths = {
   session: path.join(DATA, 'session.json'),
   lists: path.join(DATA, 'filter-lists'),
   engines: path.join(DATA, 'engines'),
+  extensions: path.join(DATA, 'Extensions'),
   daypass: path.join(DATA, 'approvals-today.json'),
-  downloads: path.join(FILES, 'Downloads'),
+  downloads: MINE ? path.join(HOME, 'Downloads') : path.join(FILES, 'Downloads'),
   uploads: path.join(FILES, 'Uploads'),
   bundledLists: path.join(__dirname, '..', 'lists'),
 };
@@ -41,7 +50,7 @@ const DEFAULTS = {
   host: '127.0.0.1',
   port: 8790,
   where: 'desk',          // launcher: 'desk' (Muse's desk if on, else hidden) | 'hidden' | 'screen'
-  defaultProfile: 'muse',
+  defaultProfile: MINE ? 'wyatt' : 'muse',
   startUrl: 'bilby://newtab',
   searchEngine: 'duckduckgo',
   showBookmarks: 'newtab', // bookmarks bar: 'newtab' (only on the new tab page) | 'always' | 'never'
@@ -51,7 +60,7 @@ const DEFAULTS = {
     money: 'ask',
     destructive: 'ask',
     send: 'ask',
-    downloads: 'ask',
+    downloads: 'ask',      // (Wyatt's own downloads never ask)
     permissions: 'ask',
     vault: 'ask',
     evalMainWorld: 'ask',
@@ -73,10 +82,12 @@ const DEFAULTS = {
 };
 
 function mkdirs() {
-  for (const d of [paths.data, paths.conf, paths.lists, paths.engines, paths.downloads, paths.uploads]) {
+  for (const d of [BASE_DATA, BASE_CONF, paths.data, paths.conf, paths.lists, paths.engines, paths.downloads, paths.uploads]) {
     fs.mkdirSync(d, { recursive: true });
   }
   fs.chmodSync(paths.conf, 0o700);
+  fs.chmodSync(BASE_CONF, 0o700);
+  if (MINE) fs.chmodSync(paths.data, 0o700);
 }
 
 function merge(base, over) {
@@ -116,4 +127,4 @@ function token() {
   return t;
 }
 
-module.exports = { paths, settings, saveSettings, token, mkdirs, DEFAULT_LISTS, DEFAULTS };
+module.exports = { MINE, paths, settings, saveSettings, token, mkdirs, DEFAULT_LISTS, DEFAULTS };

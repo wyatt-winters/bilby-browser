@@ -1,12 +1,17 @@
 [Desktop Entry]
 Type=Application
 Name=Bilby Browser
-GenericName=Muse's browser
-Comment=The browser Muse drives (watch it, or take over)
-Exec=/usr/bin/bilby-browser --show %U
+GenericName=Web Browser
+Comment=Your Bilby Browser: your sign-ins, your extensions
+Exec=/usr/bin/bilby-browser --mine %U
 Icon=bilby-browser
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
-Keywords=muse;bilby;browser;agent;
+Keywords=bilby;browser;web;internet;
 StartupWMClass=Bilby Browser
+Actions=new-private;
+
+[Desktop Action new-private]
+Name=New private tab
+Exec=/usr/bin/bilby-browser --mine --private

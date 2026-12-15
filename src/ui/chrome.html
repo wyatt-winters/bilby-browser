@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' bilby: * data: blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' bilby: crx: * data: blob:">
 <style>
 :root{
   --bg:#0c0e12; --bar:#12151b; --surface:#181c24; --raise:#1f2430; --hover:#262c39; --line:#ffffff12; --line2:#ffffff1f;
@@ -118,6 +118,13 @@ body.overlay #scrim{display:block}
 .prog{height:3px;border-radius:2px;background:var(--line2);margin-top:6px;overflow:hidden}.prog i{display:block;height:100%;background:var(--teal)}
 #menuPanel{width:270px;padding:6px 0}
 #menuPanel .row{padding:8px 16px}
+body.mine #driver{display:none}
+#exts{display:flex;align-items:center;flex:none}
+#exts:empty{display:none}
+browser-action-list{display:flex;gap:2px;align-items:center;margin-right:2px}
+browser-action-list::part(action){width:32px;height:32px;border-radius:9px;background-size:18px;background-color:transparent;border:0}
+browser-action-list::part(action):hover{background-color:var(--hover)}
+browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;padding:0 3px;bottom:3px;right:2px}
 .zoomrow{display:flex;align-items:center;gap:6px;padding:6px 16px}
 .zoomrow .grow{flex:1} .zb{width:30px;height:26px;border-radius:7px;background:var(--surface)} .zb:hover{background:var(--hover)}
 </style></head>
@@ -142,6 +149,7 @@ body.overlay #scrim{display:block}
       <button class="ib" id="star" title="Bookmark this page (Ctrl+D)" style="width:28px;height:28px"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
       <button class="ib" id="shields" title="Bilby Shields"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><b id="shieldCount">0</b></button>
     </div>
+    <div id="exts"></div>
     <button class="ib" id="dl" title="Downloads (Ctrl+J)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="badge" id="dlBadge" style="display:none"></span></button>
     <button class="ib" id="menu" title="Menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/></svg></button>
   </div>
@@ -184,6 +192,13 @@ function prettyUrl(u) {
 function render() {
   const s = S; const human = s.control === 'human';
   document.body.classList.toggle('human', human);
+  document.body.classList.toggle('mine', !!s.mine);
+  if (s.mine && window.bilbyExt && !$('exts').firstChild) {
+    const l = document.createElement('browser-action-list');
+    l.setAttribute('partition', window.bilbyExt.partition);
+    l.setAttribute('alignment', 'bottom left');
+    $('exts').appendChild(l);
+  }
   document.body.classList.toggle('wait', !!s.waiting);
   document.body.classList.toggle('bm', !!s.showBookmarks);
   $('who').textContent = s.waiting ? 'Waiting for you · ' + s.waiting : human ? 'You have control' : 'Bilby is driving';
@@ -277,7 +292,7 @@ function renderMenu() {
   const item = (cmd, label, kbd) => `<div class="row" data-c="${cmd}"><span class="grow">${label}</span><span class="kbd">${kbd || ''}</span></div>`;
   $('menuPanel').innerHTML = item('newtab', 'New tab', 'Ctrl+T') + item('private', 'New private tab', 'Ctrl+Shift+N') +
     '<div class="sep"></div>' + item('page:history', 'History', 'Ctrl+H') + item('page:bookmarks', 'Bookmarks', 'Ctrl+Shift+O') +
-    item('page:downloads', 'Downloads', 'Ctrl+J') + item('bmbar', S.bookmarksMode === 'always' ? 'Bookmarks bar: new tab only' : 'Bookmarks bar: always show', 'Ctrl+Shift+B') +
+    item('page:downloads', 'Downloads', 'Ctrl+J') + (S.mine ? item('page:extensions', 'Extensions', '') : '') + item('bmbar', S.bookmarksMode === 'always' ? 'Bookmarks bar: new tab only' : 'Bookmarks bar: always show', 'Ctrl+Shift+B') +
     '<div class="sep"></div>' + item('find', 'Find in page', 'Ctrl+F') +
     `<div class="zoomrow"><span class="grow">Zoom</span><button class="zb" data-c="zoomOut">−</button><span style="min-width:42px;text-align:center">${z}%</span><button class="zb" data-c="zoomIn">+</button></div>` +
     '<div class="sep"></div>' + item('page:settings', 'Settings', '') + item('devtools', 'Developer tools', 'F12') + item('page:about', 'About Bilby Browser', '');

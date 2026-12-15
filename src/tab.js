@@ -50,6 +50,7 @@ class Tab {
     });
     const wc = this.wc;
     wc.setUserAgent(this.m.userAgent);
+    if (this.m.tabCreated) this.m.tabCreated(this);   // extensions learn about the tab
     wc.setWindowOpenHandler(({ url: u }) => { this.m.open({ url: u, profile: this.profile, opener: this.id }); return { action: 'deny' }; });
     wc.on('did-start-navigation', (e) => {
       if (e.isMainFrame && !e.isSameDocument) {

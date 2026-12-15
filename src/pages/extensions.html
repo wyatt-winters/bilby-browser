@@ -1,0 +1,36 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Extensions</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src bilby: 'unsafe-inline'; script-src 'unsafe-inline'; img-src bilby: * data:"><link rel="stylesheet" href="bilby://assets/pages.css">
+<style>
+.ext{display:flex;align-items:center;gap:14px}
+.ext img,.ext .ph{width:36px;height:36px;border-radius:8px;flex:none}
+.ext .ph{background:var(--surface);display:grid;place-items:center;color:var(--muted)}
+.desc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:560px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.top .grow{flex:1}
+.btn.primary{background:var(--teal);color:#04223a;border-color:transparent;font-weight:600}
+</style></head><body><div class="wrap">
+<h1><svg viewBox="0 0 24 24"><path d="M9 4h4v3a2 2 0 1 0 4 0V4h3v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4h5z"/></svg>Extensions</h1>
+<div class="top"><div class="grow sub" id="note"></div><button class="btn primary" id="store" style="display:none">Get extensions</button></div>
+<div id="list"></div></div>
+<script>const P = window.bilbyPage; const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+const PUZZLE = '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 4h4v3a2 2 0 1 0 4 0V4h3v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4h5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+async function load() {
+  const r = await P.ask('extensions.list');
+  const note = document.getElementById('note'), list = document.getElementById('list'), store = document.getElementById('store');
+  if (!r.available) {
+    note.textContent = '';
+    list.innerHTML = '<div class="card empty">This is Muse\'s copy of Bilby Browser, so it has no extensions: an extension can read and change every page, and these are the pages Muse acts on for you. Add extensions in your own Bilby Browser (the one from your app menu).</div>';
+    return;
+  }
+  store.style.display = '';
+  note.textContent = 'Add extensions from the Chrome Web Store with its "Add to Chrome" button. They work in your normal tabs, not in private tabs.';
+  list.innerHTML = r.extensions.length ? '<div class="card">' + r.extensions.map((e) =>
+    '<div class="item ext">' + (e.icon ? '<img src="' + esc(e.icon) + '">' : '<span class="ph">' + PUZZLE + '</span>') +
+    '<div class="grow"><div class="t">' + esc(e.name) + ' <span class="sub">' + esc(e.version) + '</span></div>' +
+    '<div class="sub desc">' + esc(e.description) + '</div></div>' +
+    '<button class="btn" data-x="' + esc(e.id) + '">Remove</button></div>').join('') + '</div>'
+    : '<div class="card empty">No extensions yet. Click <b>Get extensions</b> to open the Chrome Web Store.</div>';
+  for (const b of document.querySelectorAll('[data-x]')) b.onclick = async () => { if (await P.ask('extensions.remove', b.dataset.x)) load(); };
+}
+document.getElementById('store').onclick = () => P.ask('extensions.store');
+load(); setInterval(load, 4000);
+</script></body></html>

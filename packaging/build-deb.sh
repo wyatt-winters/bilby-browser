@@ -18,6 +18,7 @@ install -m 0644 "$ROOT/packaging/bilby-browser.desktop" "$P/usr/share/applicatio
 install -m 0644 "$ROOT/src/assets/bilby-256.png" "$P/usr/share/icons/hicolor/256x256/apps/bilby-browser.png"
 install -m 0644 "$ROOT/src/assets/bilby-512.png" "$P/usr/share/icons/hicolor/512x512/apps/bilby-browser.png"
 install -m 0644 "$ROOT/src/assets/bilby-48.png" "$P/usr/share/icons/hicolor/48x48/apps/bilby-browser.png"
+for s in 32 64 128; do install -D -m 0644 "$ROOT/packaging/branding/bilby-$s.png" "$P/usr/share/icons/hicolor/${s}x${s}/apps/bilby-browser.png"; done
 cp "$ROOT/README.md" "$ROOT/docs/ARCHITECTURE.md" "$ROOT/docs/API.md" "$P/usr/share/doc/bilby-browser/"
 cat > "$P/DEBIAN/control" <<CTL
 Package: bilby-browser
@@ -30,7 +31,8 @@ Section: web
 Priority: optional
 Description: Bilby Browser: an agent-first Chromium browser for Muse
  Chromium (Electron $EVER) with a local control API for Muse, native ad and tracker blocking (EasyList,
- EasyPrivacy, uBlock lists), and a window Wyatt can watch and take over. No telemetry.
+ EasyPrivacy, uBlock lists), and a window Wyatt can watch and take over. Wyatt's own copy (from the
+ app menu) runs on his screen with Chrome Web Store extensions. No telemetry.
 CTL
 cat > "$P/DEBIAN/postinst" <<'PI'
 #!/bin/sh
@@ -39,7 +41,8 @@ if [ "$1" = configure ]; then
     chown root:root /opt/bilby-browser/chrome-sandbox
     chmod 4755 /opt/bilby-browser/chrome-sandbox     # Chromium's sandbox helper (keeps the sandbox on)
     command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
-    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
+    touch /usr/share/icons/hicolor
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 fi
 exit 0
 PI
