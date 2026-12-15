@@ -993,6 +993,15 @@ class Manager {
         return original(details);       // no pop-up: the extension's own click handler runs
       };
     }
+    // Side panels that frame their own site (Muse shows muse.ai): only inside that panel, only for the extension's own hosts.
+    if (this.blocker) this.blocker.allowEmbed = (d) => {
+      const sp = this.sidePanel;
+      if (!sp || !sp.extensionId || sp.app || sp.view.webContents.isDestroyed() || d.webContentsId !== sp.view.webContents.id) return false;
+      const e = sp.view.webContents.session.extensions.getExtension(sp.extensionId);
+      const hosts = ((e && e.manifest && e.manifest.host_permissions) || []).map((x) => (/^https?:\/\/([^/]+)\//.exec(String(x)) || [])[1]).filter(Boolean);
+      let h = ''; try { h = new URL(d.url).hostname; } catch (_) { return false; }
+      return hosts.some((x) => x === h || (x.startsWith('*.') && (h === x.slice(2) || h.endsWith(x.slice(1)))));
+    };
     const rec = { ses, extensions, uninstall: (id) => uninstallExtension(id, { session: ses, extensionsPath: dir }) };
     this.ext.set(profile, rec);
     if (!this.crxHandled) { ElectronChromeExtensions.handleCRXProtocol(this.ui.webContents.session); this.crxHandled = true; }

@@ -160,6 +160,18 @@ class Blocker {
       cb({ requestHeaders: details.requestHeaders });
     });
     ses.webRequest.onHeadersReceived((details, cb) => {
+      // An extension's own side panel may show its site in a frame (Chrome extensions lift the site's "don't frame me"
+      // headers for that with declarativeNetRequest, which this browser doesn't have): allow just that case.
+      if (this.allowEmbed && details.resourceType === 'subFrame' && this.allowEmbed(details)) {
+        const h = {};
+        for (const [k, v] of Object.entries(details.responseHeaders || {})) {
+          const lk = k.toLowerCase();
+          if (lk === 'x-frame-options') continue;
+          if (lk === 'content-security-policy') { h[k] = [].concat(v).map((x) => String(x).split(';').filter((d) => !/^\s*frame-ancestors\b/i.test(d)).join(';')); continue; }
+          h[k] = v;
+        }
+        return cb({ responseHeaders: h });
+      }
       const s = settings().blocking;
       if (s.thirdPartyCookies === 'block-all' && details.resourceType !== 'mainFrame' && this.crossSite(details)) {
         const h = { ...details.responseHeaders };
