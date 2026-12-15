@@ -1,0 +1,13 @@
+[Unit]
+Description=Bilby Browser (Muse's own browser; API on 127.0.0.1:8790)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/bilby-browser
+Restart=on-failure
+RestartSec=3
+Nice=2
+
+[Install]
+WantedBy=graphical-session.target

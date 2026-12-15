@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Bilby Browser
+GenericName=Muse's browser
+Comment=The browser Muse drives (watch it, or take over)
+Exec=/usr/bin/bilby-browser --show
+Icon=bilby-browser
+Terminal=false
+Categories=Network;WebBrowser;
+Keywords=muse;bilby;browser;agent;
+StartupWMClass=Bilby Browser
