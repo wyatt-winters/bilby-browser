@@ -73,7 +73,7 @@ except OSError: sys.exit(1)' 2>/dev/null
 # Bilby's two add-ons live under ~/snap/chromium/common; a regular Chromium uses ~/.config/bilby-browser-chromium.
 exec_chromium() {
   CH=""
-  for c in "${BILBY_CHROMIUM:-}" chromium chromium-browser /snap/bin/chromium; do
+  for c in "${BILBY_CHROMIUM:-}" /snap/bin/chromium chromium chromium-browser; do
     [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 && { CH=$(command -v "$c"); break; }
   done
   if [ -z "$CH" ]; then
@@ -81,10 +81,13 @@ exec_chromium() {
     command -v notify-send >/dev/null && notify-send -i bilby-browser "Bilby Browser" "$msg"
     echo "$msg"; exit 1
   fi
-  case "$(readlink -f "$CH")" in
-    /snap/*|*/snap) BASE="$HOME/snap/chromium/common" ;;
-    *) BASE="$HOME/.config" ;;
-  esac
+  # Snap Chromium can only write inside ~/snap/chromium. Ubuntu's chromium-browser is a small script that runs
+  # the snap, so look inside scripts too.
+  BASE="$HOME/.config"
+  case "$(readlink -f "$CH")" in /snap/*|*/snap) BASE="$HOME/snap/chromium/common" ;; esac
+  if [ "$BASE" = "$HOME/.config" ] && head -c 4096 "$CH" 2>/dev/null | grep -q "/snap/bin/chromium\|snap run chromium"; then
+    BASE="$HOME/snap/chromium/common"
+  fi
   PROFILE="$BASE/bilby-browser-chromium"
   ADDONS="$BASE/bilby-browser-addons"
   SRC=${BILBY_CHROMIUM_ADDONS:-/usr/share/bilby-browser/chromium}

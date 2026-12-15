@@ -1,7 +1,7 @@
 {
   "name": "bilby-browser",
   "productName": "Bilby Browser",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Agent-first browser for Muse (Bilby): local control API, native ad and tracker blocking, human takeover",
   "main": "src/main.js",
   "license": "MIT",
