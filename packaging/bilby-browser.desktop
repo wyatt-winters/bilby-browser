@@ -2,14 +2,14 @@
 Type=Application
 Name=Bilby Browser
 GenericName=Web Browser
-Comment=Your Bilby Browser: your sign-ins, your extensions
+Comment=Your Bilby Browser (Chromium): your sign-ins, your extensions
 Exec=/usr/bin/bilby-browser --mine %U
 Icon=bilby-browser
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
 Keywords=bilby;browser;web;internet;
-StartupWMClass=Bilby Browser
+StartupWMClass=BilbyBrowser
 Actions=new-private;
 
 [Desktop Action new-private]

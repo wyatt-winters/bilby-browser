@@ -69,16 +69,68 @@ try: s.connect("/tmp/.X11-unix/X7")
 except OSError: sys.exit(1)' 2>/dev/null
 }
 
+# Your Bilby Browser on Chromium. Snap Chromium (Kubuntu's) can only read its own folder, so the profile and
+# Bilby's two add-ons live under ~/snap/chromium/common; a regular Chromium uses ~/.config/bilby-browser-chromium.
+exec_chromium() {
+  CH=""
+  for c in "${BILBY_CHROMIUM:-}" chromium chromium-browser /snap/bin/chromium; do
+    [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 && { CH=$(command -v "$c"); break; }
+  done
+  if [ -z "$CH" ]; then
+    msg="Bilby Browser needs Chromium: sudo snap install chromium"
+    command -v notify-send >/dev/null && notify-send -i bilby-browser "Bilby Browser" "$msg"
+    echo "$msg"; exit 1
+  fi
+  case "$(readlink -f "$CH")" in
+    /snap/*|*/snap) BASE="$HOME/snap/chromium/common" ;;
+    *) BASE="$HOME/.config" ;;
+  esac
+  PROFILE="$BASE/bilby-browser-chromium"
+  ADDONS="$BASE/bilby-browser-addons"
+  SRC=${BILBY_CHROMIUM_ADDONS:-/usr/share/bilby-browser/chromium}
+  mkdir -p "$PROFILE" "$ADDONS"
+  rm -rf "$ADDONS/theme"                  # (0.5.0 test build had a theme add-on; the theme is a policy now)
+  for d in newtab; do               # refresh the add-ons when the package updated them
+    if ! diff -rq "$SRC/$d" "$ADDONS/$d" >/dev/null 2>&1; then rm -rf "$ADDONS/$d"; cp -r "$SRC/$d" "$ADDONS/$d"; fi
+  done
+  # First start: bring over the bookmarks from the previous Bilby Browser.
+  if [ ! -e "$PROFILE/Default/Bookmarks" ] && [ -f "$HOME/.local/share/bilby-browser/mine/bookmarks.json" ]; then
+    mkdir -p "$PROFILE/Default"
+    python3 - "$HOME/.local/share/bilby-browser/mine/bookmarks.json" "$PROFILE/Default/Bookmarks" <<'PY' || true
+import json, sys, time
+items = json.load(open(sys.argv[1])).get("items", [])
+skip = ("mail.google.com", "calendar.google.com", "drive.google.com", "docs.google.com", "meet.google.com")  # in the Workspace folder already
+now = str(int((time.time() + 11644473600) * 1e6))
+kids = [{"type": "url", "name": b.get("title") or b["url"], "url": b["url"], "id": str(i + 10), "date_added": now}
+        for i, b in enumerate(items) if b.get("url", "").startswith("http") and not any(h in b["url"] for h in skip)]
+root = lambda name, i, ch: {"type": "folder", "name": name, "id": str(i), "children": ch, "date_added": now, "date_modified": now}
+json.dump({"version": 1, "roots": {"bookmark_bar": root("Bookmarks bar", 1, kids), "other": root("Other bookmarks", 2, []),
+           "synced": root("Mobile bookmarks", 3, [])}}, open(sys.argv[2], "w"))
+PY
+  fi
+  args=""
+  for a in "$@"; do
+    case "$a" in --mine|--show|--headless|--service) ;; --private) args="$args --incognito" ;; esac
+  done
+  urls=""
+  for a in "$@"; do case "$a" in -*) ;; *) urls="$urls $a" ;; esac; done
+  export CHROME_DESKTOP=bilby-browser.desktop
+  # shellcheck disable=SC2086
+  exec "$CH" --user-data-dir="$PROFILE" --class=BilbyBrowser --name=BilbyBrowser \
+    --load-extension="$ADDONS/newtab" --disable-features=DisableLoadExtensionCommandLineSwitch \
+    --no-default-browser-check --no-first-run $args $urls
+}
+
 # systemd mode: a small supervisor picks the display, watches Muse's desk and hands exits to systemd.
 SERVICE_PY=${BILBY_BROWSER_SERVICE_PY:-/usr/lib/bilby-browser/bilby-service.py}
 if [ $service = 1 ] && [ "$where" != mine ]; then exec python3 "$SERVICE_PY" "$where" "$APP" "$DESK_XAUTH" "$@"; fi
 
 case "$where" in
   mine)
-    # X11 (XWayland) so extension pop-ups open right under their buttons; Wayland can't place them.
-    if [ -z "${DISPLAY:-}" ]; then echo "Your Bilby Browser needs your desktop (no display found)."; exit 1; fi
-    unset BILBY_BROWSER_HEADLESS
-    exec "$APP" --ozone-platform=x11 "$@" ;;
+    # Your own Bilby Browser runs on Chromium (open source), so every Chrome extension works, Claude's included.
+    # Its own profile, Bilby's new tab page and theme, Shields (uBlock Origin Lite) and settings from
+    # /etc/chromium*/policies. Muse's copy (the service) stays on the agent engine.
+    exec_chromium "$@" ;;
   desk)
     if desk_alive; then
       unset WAYLAND_DISPLAY

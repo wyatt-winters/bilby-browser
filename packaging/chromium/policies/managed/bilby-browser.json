@@ -1,0 +1,43 @@
+{
+ "_comment": "Bilby Browser (your copy, on Chromium). Locked settings: privacy, Shields, Workspace bookmarks.",
+ "MetricsReportingEnabled": false,
+ "UrlKeyedAnonymizedDataCollectionEnabled": false,
+ "SpellCheckServiceEnabled": false,
+ "BackgroundModeEnabled": false,
+ "PromotionalTabsEnabled": false,
+ "ExtensionInstallForcelist": [
+  "ddkjiahejlhfcafbddmgiahcphecmpfh;https://clients2.google.com/service/update2/crx"
+ ],
+ "ManagedBookmarks": [
+  {
+   "toplevel_name": "Workspace"
+  },
+  {
+   "name": "Gmail",
+   "url": "https://mail.google.com/mail/"
+  },
+  {
+   "name": "Calendar",
+   "url": "https://calendar.google.com/calendar/r"
+  },
+  {
+   "name": "Drive",
+   "url": "https://drive.google.com/drive/my-drive"
+  },
+  {
+   "name": "Docs",
+   "url": "https://docs.google.com/document/"
+  },
+  {
+   "name": "Sheets",
+   "url": "https://docs.google.com/spreadsheets/"
+  },
+  {
+   "name": "Meet",
+   "url": "https://meet.google.com/"
+  }
+ ],
+ "BrowserThemeColor": "#12151B",
+ "NTPFooterExtensionAttributionEnabled": false,
+ "NTPFooterManagementNoticeEnabled": false
+}

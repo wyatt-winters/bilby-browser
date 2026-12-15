@@ -1,0 +1,13 @@
+{
+ "_comment": "Bilby Browser defaults you can change in Settings.",
+ "DefaultSearchProviderEnabled": true,
+ "DefaultSearchProviderName": "DuckDuckGo",
+ "DefaultSearchProviderKeyword": "duckduckgo.com",
+ "DefaultSearchProviderSearchURL": "https://duckduckgo.com/?q={searchTerms}",
+ "DefaultSearchProviderSuggestURL": "https://duckduckgo.com/ac/?q={searchTerms}&type=list",
+ "DefaultSearchProviderIconURL": "https://duckduckgo.com/favicon.ico",
+ "BookmarkBarEnabled": true,
+ "ShowHomeButton": true,
+ "BlockThirdPartyCookies": true,
+ "PasswordManagerEnabled": true
+}

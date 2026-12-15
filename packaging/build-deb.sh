@@ -14,6 +14,13 @@ cp -a "$ROOT/package.json" "$ROOT/src" "$ROOT/lists" "$ROOT/test" "$O/resources/
 ( cd "$O/resources/app" && npm install --omit=dev --no-audit --no-fund --ignore-scripts >/dev/null 2>&1 )
 install -m 0755 "$ROOT/packaging/bilby-browser.sh" "$P/usr/bin/bilby-browser"
 install -D -m 0755 "$ROOT/packaging/bilby-service.py" "$P/usr/lib/bilby-browser/bilby-service.py"
+mkdir -p "$P/usr/share/bilby-browser"
+cp -r "$ROOT/packaging/chromium" "$P/usr/share/bilby-browser/chromium"
+rm -rf "$P/usr/share/bilby-browser/chromium/policies"
+for d in /etc/chromium-browser/policies /etc/chromium/policies; do      # snap Chromium / Debian-style Chromium
+  install -D -m 0644 "$ROOT/packaging/chromium/policies/managed/bilby-browser.json" "$P$d/managed/bilby-browser.json"
+  install -D -m 0644 "$ROOT/packaging/chromium/policies/recommended/bilby-browser.json" "$P$d/recommended/bilby-browser.json"
+done
 install -m 0644 "$ROOT/packaging/bilby-browser.service" "$P/usr/lib/systemd/user/"
 install -m 0644 "$ROOT/packaging/bilby-browser.desktop" "$P/usr/share/applications/"
 install -m 0644 "$ROOT/src/assets/bilby-256.png" "$P/usr/share/icons/hicolor/256x256/apps/bilby-browser.png"
@@ -26,6 +33,7 @@ Package: bilby-browser
 Version: $VER
 Architecture: amd64
 Maintainer: Wyatt Winters <wyatt@saddleupai.com>
+Recommends: chromium-browser | chromium
 Depends: libnss3, libgtk-3-0t64 | libgtk-3-0, libgbm1, libasound2t64 | libasound2, libxkbcommon0, libsecret-tools, python3, xvfb, xauth
 Section: web
 Priority: optional
@@ -41,6 +49,14 @@ if [ "$1" = configure ]; then
     chown root:root /opt/bilby-browser/chrome-sandbox
     chmod 4755 /opt/bilby-browser/chrome-sandbox     # Chromium's sandbox helper (keeps the sandbox on)
     command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+    # Your Bilby Browser runs on Chromium: install it if it isn't there (Kubuntu ships Chromium as a snap).
+    if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1 && [ ! -x /snap/bin/chromium ]; then
+        if command -v snap >/dev/null 2>&1; then
+            echo "Bilby Browser: installing Chromium (snap)…"; snap install chromium || echo "Bilby Browser: run 'sudo snap install chromium'"
+        else
+            echo "Bilby Browser: install Chromium (sudo apt install chromium)"
+        fi
+    fi
     touch /usr/share/icons/hicolor
     command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 fi
