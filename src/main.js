@@ -11,7 +11,7 @@ const { Blocker } = require('./blocker');
 const { Approvals } = require('./approve');
 const { Store } = require('./store');
 const { startApi } = require('./api');
-const { normalizeUrl, sanitizeProfile, ENGINES, engine } = require('./util');
+const { normalizeUrl, sanitizeProfile, ENGINES, engine, WORKSPACE } = require('./util');
 
 const VERSION = require('../package.json').version;
 const argv = process.argv.slice(1);
@@ -205,8 +205,12 @@ class Manager {
       case 'profileAdd': try { this.addProfile(arg); } catch (_) { /* no name */ } break;
       case 'profileRemove': this.removeProfile(String(arg)); break;
       case 'profilePanel': { const a = this.tabs.get(this.active); if (a) this.refreshGoogle(a.profile); break; }   // no background checks: only when you look
-      case 'googleSignIn': if (this.profile(String(arg))) this.open({ profile: String(arg),
-        url: 'https://accounts.google.com/AddSession?continue=' + encodeURIComponent('https://myaccount.google.com/') }); break;
+      case 'googleSignIn': if (this.profile(String(arg))) {
+        const p = this.profile(String(arg));
+        const hint = !(p.google || []).length && p.id === this.settings().defaultProfile && this.settings().workspace.account;
+        this.open({ profile: p.id, url: 'https://accounts.google.com/AddSession?continue=' + encodeURIComponent('https://mail.google.com/mail/') +
+          (hint ? '&Email=' + encodeURIComponent(hint) : '') });
+      } break;
       case 'googleManage': if (this.profile(String(arg))) this.open({ profile: String(arg), url: 'https://myaccount.google.com/' }); break;
       case 'win': if (this.win) {
         if (arg === 'min') this.win.minimize();
@@ -339,12 +343,7 @@ class Manager {
       case 'stats': return this.store.lifetime();
       case 'topSites': {
         const top = this.store.topSites(8);
-        const acct = encodeURIComponent(s.workspace.account || '');
-        const q = acct ? `?authuser=${acct}` : '';
-        const ws = [['Gmail', `https://mail.google.com/mail/u/${acct || 0}/`], ['Calendar', `https://calendar.google.com/calendar/u/${acct || 0}/r`],
-          ['Drive', `https://drive.google.com/drive/u/${acct || 0}/my-drive`], ['Docs', `https://docs.google.com/document/u/${acct || 0}/`],
-          ['Sheets', `https://docs.google.com/spreadsheets/u/${acct || 0}/`], ['Meet', `https://meet.google.com/${q}`]];
-        return { top, workspace: ws.map(([name, url]) => ({ name, url, icon: this.store.iconFor(url) })) };
+        return { top, workspace: WORKSPACE.map(([name, url]) => ({ name, url, icon: this.store.iconFor(url) })) };
       }
       case 'go': {
         const t = [...this.tabs.values()].find((x) => !x.sleeping && x.wc === sender);

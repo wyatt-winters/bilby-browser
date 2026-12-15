@@ -7,6 +7,13 @@ const ENGINES = [
   { id: 'startpage', name: 'Startpage', url: 'https://www.startpage.com/do/search?q=%s' },
   { id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' },
 ];
+// Google Workspace shortcuts. Plain links: each profile opens the Google account signed in to it.
+// (Putting the email in the path, /u/name%40domain/, is refused by Google.)
+const WORKSPACE = [
+  ['Gmail', 'https://mail.google.com/mail/'], ['Calendar', 'https://calendar.google.com/calendar/r'],
+  ['Drive', 'https://drive.google.com/drive/my-drive'], ['Docs', 'https://docs.google.com/document/'],
+  ['Sheets', 'https://docs.google.com/spreadsheets/'], ['Meet', 'https://meet.google.com/'],
+];
 function engine(id) { return ENGINES.find((e) => e.id === id) || ENGINES[0]; }
 function normalizeUrl(u, engineId) {
   u = String(u || '').trim();
@@ -16,4 +23,4 @@ function normalizeUrl(u, engineId) {
   if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(u)) return 'https://' + u;
   return engine(engineId).url.replace('%s', encodeURIComponent(u));
 }
-module.exports = { sanitizeProfile, normalizeUrl, ENGINES, engine };
+module.exports = { sanitizeProfile, normalizeUrl, ENGINES, engine, WORKSPACE };

@@ -1,4 +1,4 @@
-# Bilby Browser 0.4.0
+# Bilby Browser 0.4.1
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
@@ -59,18 +59,19 @@ A dark, Brave-style browser with Bilby's own touches:
 ## Google Workspace
 
 * Google sign-in works: the browser presents itself as the Chrome it's built on.
-* Gmail, Calendar, Drive, Docs, Sheets and Meet are on the bookmarks bar and the new tab page, and open
-  in the account set in Settings (wyatt@winters-company.com).
+* Gmail, Calendar, Drive, Docs, Sheets and Meet are on the bookmarks bar and the new tab page. They open
+  whichever Google account is signed in to the profile you're in (0.4.1 fixed links that put the email in
+  the address, which Google refuses).
 * Meet gets the camera and mic after your OK. Screen sharing uses KDE's own screen picker.
 * Gmail, Calendar, Chat and Meet can show desktop notifications; no other site can.
-* Sign in once in a normal tab; Muse uses the same sign-in. **Send** in Gmail, **Share** in Drive, Reply,
+* Sign in once in your copy (profile button → Sign in to Google) and once in Muse's copy; they're separate. **Send** in Gmail, **Share** in Drive, Reply,
   Post and Ctrl+Enter all ask you first.
 
 ## Install on the Dell (Kubuntu 26.04)
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.4.0_amd64.deb
+sudo apt install ./bilby-browser_0.4.1_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 

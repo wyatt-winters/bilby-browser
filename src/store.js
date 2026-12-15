@@ -27,15 +27,20 @@ class Store {
   }
 
   // First run: the Google Workspace apps on the bookmarks bar, opening in Wyatt's account.
-  seedWorkspace(account) {
-    if (!this.bookmarks.isNew || this.bookmarks.data.items.length) return;
-    const u = encodeURIComponent(account || '') || '0';
-    this.bookmarks.data.items = [
-      ['Gmail', `https://mail.google.com/mail/u/${u}/`], ['Calendar', `https://calendar.google.com/calendar/u/${u}/r`],
-      ['Drive', `https://drive.google.com/drive/u/${u}/my-drive`], ['Docs', `https://docs.google.com/document/u/${u}/`],
-      ['Sheets', `https://docs.google.com/spreadsheets/u/${u}/`], ['Meet', 'https://meet.google.com/'],
-    ].map(([title, url]) => ({ url, title, icon: null, t: Date.now() }));
-    this.bookmarks.save();
+  seedWorkspace() {
+    const { WORKSPACE } = require('./util');
+    if (this.bookmarks.isNew && !this.bookmarks.data.items.length) {
+      this.bookmarks.data.items = WORKSPACE.map(([title, url]) => ({ url, title, icon: null, t: Date.now() }));
+      this.bookmarks.save();
+      return;
+    }
+    // 0.2–0.4 made these with the email in the path, which Google refuses: swap them for the plain links.
+    const plain = Object.fromEntries(WORKSPACE);
+    let fixed = 0;
+    for (const b of this.bookmarks.data.items) {
+      if (/google\.com\/.*\/u\/[^/]*%40/.test(b.url) && plain[b.title]) { b.url = plain[b.title]; fixed++; }
+    }
+    if (fixed) this.bookmarks.save();
   }
 
   iconFor(url) {
