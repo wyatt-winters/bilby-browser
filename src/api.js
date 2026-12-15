@@ -41,7 +41,7 @@ function startApi(m, { version, headless }) {
     const env = { ok: true, ...extra };
     if (t) {
       env.tab = t.id;
-      env.url = t.wc.getURL() || t.lastUrl;
+      env.url = t.pendingUrl || t.wc.getURL() || t.lastUrl;
       env.title = t.wc.getTitle();
       env.blocked = m.blocker.counts(t.wc.id);
       if (before) {
@@ -150,7 +150,7 @@ function startApi(m, { version, headless }) {
     },
 
     'tabs.list': async () => ({ ok: true, active: m.active, tabs: m.order.map((id) => m.tabs.get(id)).filter(Boolean).map((t) => ({
-      tab: t.id, profile: t.profile, url: t.sleeping ? t.lastUrl : (t.wc.getURL() || t.lastUrl), title: t.sleeping ? t.lastTitle : t.wc.getTitle(),
+      tab: t.id, profile: t.profile, url: t.sleeping || t.pendingUrl ? (t.pendingUrl || t.lastUrl) : (t.wc.getURL() || t.lastUrl), title: t.sleeping ? t.lastTitle : t.wc.getTitle(),
       active: t.id === m.active, sleeping: t.sleeping, loading: !t.sleeping && t.wc.isLoading(), opener: t.opener })) }),
     'tabs.open': async (p) => {
       if (/^bilby:/i.test(p.url || '')) throw new ApiError('internal_page', 'Bilby Browser\'s own pages are for Wyatt only');

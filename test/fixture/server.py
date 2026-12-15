@@ -53,6 +53,16 @@ DIALOG = """<!doctype html><html><head><title>Dialogs</title></head><body>
 <p id="r">waiting</p></body></html>"""
 
 
+# TEST FIXTURE: shows what the browser's main-world page script did (permission state, canvas read-back).
+PAGESCRIPTS = """<!doctype html><title>Page scripts</title><body><p id="r">waiting</p><script>
+(async () => {
+  const out = [];
+  try { out.push('camera=' + (await navigator.permissions.query({name: 'camera'})).state); } catch (e) { out.push('camera=error'); }
+  try { const c = document.createElement('canvas'); c.width = 4; c.height = 4; c.getContext('2d').getImageData(0, 0, 1, 1); c.toDataURL(); out.push('canvas=ok'); } catch (e) { out.push('canvas=error'); }
+  document.getElementById('r').textContent = out.join(' ');
+})();
+</script></body>"""
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -70,7 +80,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         p = urllib.parse.urlparse(self.path).path
         pages = {"/": NEWS, "/news": NEWS, "/login": LOGIN, "/form": FORM, "/download": DOWNLOAD, "/shop": SHOP,
-                 "/otp": OTP, "/dialog": DIALOG}
+                 "/otp": OTP, "/dialog": DIALOG, "/pagescripts": PAGESCRIPTS}
         if p in pages:
             return self.send(pages[p])
         if p == "/site.css":

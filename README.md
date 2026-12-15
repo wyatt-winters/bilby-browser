@@ -1,4 +1,4 @@
-# Bilby Browser 0.4.4
+# Bilby Browser 0.4.5
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
@@ -55,6 +55,10 @@ A dark, Brave-style browser with Bilby's own touches:
   the button (0.4.3; before that they were separate windows KDE could close or hide). Click outside or press Esc to
   close one. Extension right-click
   items show in the page menu. They update by themselves.
+* **Not every Chrome extension can run here.** Bilby Browser is built on Electron, which gives extensions the
+  common Chrome APIs but not `chrome.debugger` or `chrome.tabGroups`. Extensions that drive the browser for an
+  AI agent (Claude in Chrome and similar) need those at startup, so their background crashes and their button
+  does nothing. Use them in Chrome. Ad blockers, password managers, dark mode, grammar and most others work.
 * Extensions that open in Chrome's **side panel** (Claude, and others) open in a panel docked on the right of the
   page (0.4.4); click their button again, or Menu → Close side panel, to close it. Their pages get
   `chrome.sidePanel`. Background workers may still lack it, so an extension that relies on Chrome-only APIs
@@ -80,7 +84,7 @@ A dark, Brave-style browser with Bilby's own touches:
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.4.4_amd64.deb
+sudo apt install ./bilby-browser_0.4.5_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 

@@ -74,10 +74,15 @@ def launch(env, log):
     return subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
 
+FIXTURE_PORT = None
+
+
 def fixture_run():
     import server
     srv = server.start()
     fport = srv.server_address[1]
+    global FIXTURE_PORT
+    FIXTURE_PORT = fport
     tmp = Path(tempfile.mkdtemp(prefix="bbtest-", dir="/tmp"))
     port = 18000 + os.getpid() % 1000
     env = dict(os.environ, BILBY_BROWSER_DATA=str(tmp / "data"), BILBY_BROWSER_CONFIG=str(tmp / "conf"),
@@ -283,6 +288,13 @@ def run_extras(b, base, tmp, srv):
     check("health refused to web pages", code == 403)
     r = b.call("logs.network", n=200)
     check("network log available", r.get("ok") and len(r["entries"]) > 0)
+    # the main-world page script runs (it once failed silently): camera reads "prompt" before any
+    # decision, not Electron's "denied", and canvas read-back still works
+    secure = f"http://localhost:{FIXTURE_PORT}/pagescripts" if FIXTURE_PORT else f"{base}/pagescripts"   # localhost is a secure context
+    b.call("page.navigate", url=secure)
+    time.sleep(0.5)
+    t = b.call("page.text", mode="full")["content"]["text"]
+    check("page scripts run: permission reads 'prompt', canvas works", "camera=prompt" in t and "canvas=ok" in t, t[:60])
     two = b.call("tabs.open", url=f"{base}/form", profile="second")
     b.call("page.navigate", tab=two["tab"], url=f"{base}/account")
     t = b.call("page.text", tab=two["tab"], mode="full")["content"]["text"]

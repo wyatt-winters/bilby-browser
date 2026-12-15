@@ -159,7 +159,7 @@ class Manager {
   }
 
   tabState(t) {
-    const url = t.sleeping ? t.lastUrl : (t.wc.getURL() || t.lastUrl);
+    const url = t.sleeping || t.pendingUrl ? (t.pendingUrl || t.lastUrl) : (t.wc.getURL() || t.lastUrl);
     return { id: t.id, title: t.sleeping ? t.lastTitle : (t.wc.getTitle() || t.lastTitle || ''), url, favicon: isInternal(url) ? 'bilby' : t.favicon,
       loading: !t.sleeping && t.wc.isLoading(), sleeping: t.sleeping, profile: t.profile, private: t.profile === PRIVATE, agent: !!t.byAgent };
   }
@@ -174,7 +174,7 @@ class Manager {
     if (!this.ui || this.ui.webContents.isDestroyed()) return;
     const s = this.settings();
     const a = this.tabs.get(this.active);
-    const url = a ? (a.sleeping ? a.lastUrl : (a.wc.getURL() || a.lastUrl)) : '';
+    const url = a ? (a.sleeping || a.pendingUrl ? (a.pendingUrl || a.lastUrl) : (a.wc.getURL() || a.lastUrl)) : '';
     let host = '';
     try { host = new URL(url).hostname; } catch (_) { /* about:blank */ }
     let waiting = this.waitingFor;
@@ -500,8 +500,11 @@ class Manager {
     return [...new Set(t)];
   }
   // true / false when remembered (or allowed this time), undefined when it has to ask
-  siteAllowed(origin, permission, mediaTypes) {
-    const keys = this.permKeys(permission, mediaTypes);
+  siteAllowed(origin, permission, mediaTypes, explicitKeys) {
+    origin = normOrigin(origin);
+    // Picking a speaker comes with the microphone, as in Chrome (Meet checks it before joining).
+    if (permission === 'speaker-selection') permission = 'media', mediaTypes = ['audio'];
+    const keys = explicitKeys || this.permKeys(permission, mediaTypes);
     const saved = this.sitePerms()[origin] || {};
     const once = this.permOnce || (this.permOnce = new Map());
     let all = true;
@@ -513,12 +516,23 @@ class Manager {
     return all ? true : undefined;
   }
   askSite(origin, permission, mediaTypes, wc) {
+    origin = normOrigin(origin);
     const known = this.siteAllowed(origin, permission, mediaTypes);
     if (known !== undefined) return Promise.resolve(known);
     if (!origin || origin === 'null' || !this.ui) return Promise.resolve(false);
     const keys = this.permKeys(permission, mediaTypes);
     return new Promise((resolve) => {
       this.permQueue = this.permQueue || [];
+      // Fold a request from the same site into the one already on screen (one bubble for "camera and microphone").
+      const head = this.permQueue[0];
+      if (head && head.origin === origin) {
+        const before = head.keys.length;
+        head.keys = [...new Set([...head.keys, ...keys])];
+        const prev = head.resolve;
+        head.resolve = (v) => { prev(v); resolve(v); };
+        if (head.keys.length !== before) this.ui.webContents.send('permAsk', { id: head.id, host: head.host, keys: head.keys });
+        return;
+      }
       this.permQueue.push({ id: crypto.randomUUID(), origin, host: hostOf(origin), keys, resolve, wc });
       if (this.permQueue.length === 1) this.showPermAsk();
     });
@@ -545,16 +559,25 @@ class Manager {
       for (const k of q.keys) this.permOnce.set(`${q.origin}|${k}`, 'allow');
     }
     q.resolve(allow);
+    // Sites often ask several times at once (Meet asks for the microphone and the camera separately): settle every
+    // waiting request this answer now covers, instead of showing the bubble again for each.
+    this.permQueue = this.permQueue.filter((w) => {
+      const known = this.siteAllowed(w.origin, null, null, w.keys);
+      if (known === undefined && w.origin === q.origin && answer === 'dismiss') { w.resolve(false); return false; }
+      if (known === undefined) return true;
+      w.resolve(known);
+      return false;
+    });
     this.paintUi();
     if (this.permQueue.length) setTimeout(() => this.showPermAsk(), 150);
   }
   siteInfo() {
     const t = this.tabs.get(this.active);
-    let origin = '';
-    try { origin = new URL(t.wc.getURL()).origin; } catch (_) { /* none */ }
+    const origin = normOrigin(t ? t.wc.getURL() : '');
     return { origin, host: hostOf(origin), perms: (this.sitePerms()[origin] || {}) };
   }
   resetSitePerm(origin, key) {
+    origin = normOrigin(origin);
     const sp = this.sitePerms();
     if (sp[origin]) { if (key) delete sp[origin][key]; else delete sp[origin]; if (sp[origin] && !Object.keys(sp[origin]).length) delete sp[origin]; }
     for (const k of [...(this.permOnce || new Map()).keys()]) if (k.startsWith(origin + '|') && (!key || k.endsWith('|' + key))) this.permOnce.delete(k);
@@ -649,7 +672,7 @@ class Manager {
     this.saveTimer = setTimeout(() => {
       for (const prof of this.sessionsReady) if (prof !== PRIVATE) session.fromPartition(partition(prof)).cookies.flushStore().catch(() => {});
       const tabs = this.order.map((id) => this.tabs.get(id)).filter((t) => t && t.profile !== PRIVATE).map((t) => ({
-        profile: t.profile, url: t.sleeping ? t.lastUrl : (t.wc.getURL() || t.lastUrl), title: t.lastTitle, active: t.id === this.active, byAgent: !!t.byAgent }));
+        profile: t.profile, url: t.sleeping || t.pendingUrl ? (t.pendingUrl || t.lastUrl) : (t.wc.getURL() || t.lastUrl), title: t.lastTitle, active: t.id === this.active, byAgent: !!t.byAgent }));
       const f = config.paths.session;
       try { fs.writeFileSync(f + '.tmp', JSON.stringify({ saved: Date.now(), tabs }, null, 1)); fs.renameSync(f + '.tmp', f); } catch (_) { /* disk full */ }
     }, 250);
@@ -1022,6 +1045,8 @@ function parseGoogleAccounts(text) {
     })).filter((a) => a.email).slice(0, 6);
   } catch (_) { return []; }
 }
+// "https://meet.google.com/" and "https://meet.google.com" are the same site (Electron passes both forms).
+function normOrigin(u) { try { const o = new URL(u).origin; return o === 'null' ? '' : o; } catch (_) { return ''; } }
 function iconData(f) {
   try { const img = nativeImage.createFromPath(f); return img.isEmpty() ? '' : img.resize({ width: 48 }).toDataURL(); } catch (_) { return ''; }
 }

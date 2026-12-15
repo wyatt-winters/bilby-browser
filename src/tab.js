@@ -60,7 +60,7 @@ class Tab {
         this.ctxId = null; this.passkey = null; this.fileChooser = null;
       }
     });
-    wc.on('did-navigate', (_e, u) => { this.lastUrl = u; this.favicon = null; this.challenge = false; this.m.changed(this, 'navigated'); });
+    wc.on('did-navigate', (_e, u) => { if (this.pendingUrl && u === 'about:blank') return; this.lastUrl = u; this.favicon = null; this.challenge = false; this.m.changed(this, 'navigated'); });
     wc.on('did-navigate-in-page', (_e, u, isMain) => { if (isMain) { this.lastUrl = u; this.m.changed(this, 'navigated'); } });
     wc.on('page-title-updated', (_e, t) => { this.lastTitle = t; this.m.changed(this, 'title'); });
     wc.on('page-favicon-updated', (_e, icons) => { this.favicon = icons && icons[0] || null; this.m.changed(this, 'title'); });
@@ -78,7 +78,21 @@ class Tab {
       if (input.type === 'keyDown' && !this.agentInput && (input.control || input.alt || /^F\d+$/.test(input.key)) && this.m.shortcut(input)) e.preventDefault();
     });
     this.attachDebugger();
-    wc.loadURL(url || 'about:blank').catch(() => {});   // always load something: no renderer = CDP calls wait forever
+    const target = url || 'about:blank';
+    if (/^https?:/i.test(target)) {
+      // Websites wait until the page scripts are registered (permission state, fingerprint protection, passkeys);
+      // a restored tab used to load first and run without them. about:blank gives CDP its renderer meanwhile.
+      this.pendingUrl = target;
+      wc.loadURL('about:blank').catch(() => {});
+      Promise.race([this.ready, new Promise((r) => setTimeout(r, 3000))]).then(() => {
+        if (wc.isDestroyed() || this.pendingUrl !== target) return;
+        this.pendingUrl = null;
+        wc.once('did-finish-load', () => { try { wc.navigationHistory.clear(); } catch (_) { /* older Electron */ } });
+        wc.loadURL(target).catch(() => {});
+      });
+    } else {
+      wc.loadURL(target).catch(() => {});   // always load something: no renderer = CDP calls wait forever
+    }
   }
 
   attachDebugger() {
@@ -88,7 +102,7 @@ class Tab {
     d.on('message', (_e, method, p) => this.onCdp(method, p));
     d.on('detach', () => { this.ctxId = null; });
     const seed = this.m.seed(this.profile);
-    const stealth = STEALTH_SRC.replace('__SEED__', String(seed)).replace('__NORMALIZE__', String(!!this.m.settings().fingerprint.normalize));
+    const stealth = STEALTH_SRC.replaceAll('__SEED__', String(seed)).replaceAll('__NORMALIZE__', String(!!this.m.settings().fingerprint.normalize));
     this.ready = (async () => {
       await this.cdp('Page.enable');
       await this.cdp('Runtime.enable');
@@ -275,6 +289,8 @@ class Tab {
 
   // ---- waits -------------------------------------------------------------------------------
   async waitLoad(timeout = 30000) {
+    const until = Date.now() + Math.min(timeout, 5000);
+    while (this.pendingUrl && Date.now() < until) await new Promise((r) => setTimeout(r, 50));   // the real page hasn't started yet
     const wc = this.wc;
     if (!wc.isLoading()) return true;
     return new Promise((resolve) => {
