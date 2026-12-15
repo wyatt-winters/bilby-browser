@@ -1,4 +1,4 @@
-# Bilby Browser 0.5.1
+# Bilby Browser 0.5.2
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
@@ -75,7 +75,7 @@ A dark, Brave-style browser with Bilby's own touches:
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.5.1_amd64.deb
+sudo apt install ./bilby-browser_0.5.2_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 

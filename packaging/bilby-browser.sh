@@ -72,21 +72,25 @@ except OSError: sys.exit(1)' 2>/dev/null
 # Your Bilby Browser on Chromium. Snap Chromium (Kubuntu's) can only read its own folder, so the profile and
 # Bilby's two add-ons live under ~/snap/chromium/common; a regular Chromium uses ~/.config/bilby-browser-chromium.
 exec_chromium() {
-  CH=""
-  for c in "${BILBY_CHROMIUM:-}" /snap/bin/chromium chromium chromium-browser; do
-    [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 && { CH=$(command -v "$c"); break; }
-  done
-  if [ -z "$CH" ]; then
-    msg="Bilby Browser needs Chromium: sudo snap install chromium"
-    command -v notify-send >/dev/null && notify-send -i bilby-browser "Bilby Browser" "$msg"
-    echo "$msg"; exit 1
-  fi
-  # Snap Chromium can only write inside ~/snap/chromium. Ubuntu's chromium-browser is a small script that runs
-  # the snap, so look inside scripts too.
-  BASE="$HOME/.config"
-  case "$(readlink -f "$CH")" in /snap/*|*/snap) BASE="$HOME/snap/chromium/common" ;; esac
-  if [ "$BASE" = "$HOME/.config" ] && head -c 4096 "$CH" 2>/dev/null | grep -q "/snap/bin/chromium\|snap run chromium"; then
-    BASE="$HOME/snap/chromium/common"
+  # Kubuntu's Chromium is a snap. A snap can only write inside ~/snap/chromium, so when the Chromium snap is
+  # installed, always start it through snap and keep the profile there, whatever "chromium" points at on PATH.
+  if [ -z "${BILBY_CHROMIUM:-}" ] && [ -d "${BILBY_SNAP_DIR:-/snap/chromium}" ] && command -v snap >/dev/null 2>&1; then
+    CH="snap"; CHARGS="run chromium"; BASE="$HOME/snap/chromium/common"
+  else
+    CH=""; CHARGS=""
+    for c in "${BILBY_CHROMIUM:-}" chromium chromium-browser; do
+      [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 && { CH=$(command -v "$c"); break; }
+    done
+    if [ -z "$CH" ]; then
+      msg="Bilby Browser needs Chromium: sudo snap install chromium"
+      command -v notify-send >/dev/null && notify-send -i bilby-browser "Bilby Browser" "$msg"
+      echo "$msg"; exit 1
+    fi
+    BASE="$HOME/.config"
+    case "$(readlink -f "$CH")" in /snap/*|*/snap) BASE="$HOME/snap/chromium/common" ;; esac
+    if [ "$BASE" = "$HOME/.config" ] && head -c 4096 "$CH" 2>/dev/null | grep -q "/snap/bin/chromium\|snap run chromium"; then
+      BASE="$HOME/snap/chromium/common"
+    fi
   fi
   PROFILE="$BASE/bilby-browser-chromium"
   ADDONS="$BASE/bilby-browser-addons"
@@ -118,8 +122,9 @@ PY
   urls=""
   for a in "$@"; do case "$a" in -*) ;; *) urls="$urls $a" ;; esac; done
   export CHROME_DESKTOP=bilby-browser.desktop
+  echo "bilby-browser: starting $CH $CHARGS, profile $PROFILE" >&2
   # shellcheck disable=SC2086
-  exec "$CH" --user-data-dir="$PROFILE" --class=BilbyBrowser --name=BilbyBrowser \
+  exec "$CH" $CHARGS --user-data-dir="$PROFILE" --class=BilbyBrowser --name=BilbyBrowser \
     --load-extension="$ADDONS/newtab" --disable-features=DisableLoadExtensionCommandLineSwitch \
     --no-default-browser-check --no-first-run $args $urls
 }
