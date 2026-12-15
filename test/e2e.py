@@ -87,7 +87,7 @@ def fixture_run():
                                                      ("news.test", "shop.test", "*.doubleclick.net", "www.google-analytics.com", "connect.facebook.net")))
     env.pop("NODE_OPTIONS", None)
     (tmp / "conf").mkdir(parents=True)
-    settings = {"approvals": {"downloads": "allow", "vault": "allow", "money": "deny", "permissions": "deny", "evalMainWorld": "allow"},
+    settings = {"approvals": {"downloads": "allow", "vault": "allow", "money": "deny", "send": "allow", "permissions": "deny", "evalMainWorld": "allow"},
                 "blocking": {"autoUpdate": False}}
     (tmp / "conf/settings.json").write_text(json.dumps(settings))
     (tmp / "vault.json").write_text(json.dumps({"test-login": {"site": "news.test", "username": "testuser", "password": "s3cret-pass"}}))
@@ -222,6 +222,14 @@ def run_extras(b, base, tmp, srv):
     r = b.call("act.click", ref=b.ref(s, "button", "Place order"))
     check("'Place order' needs approval (denied here), nothing sent", r.get("error", {}).get("code") == "not_approved" and server.H.orders == 0,
           r.get("error", {}).get("message"))
+    # "Send" buttons (Gmail, contact forms, Drive sharing) are classed as sending as Wyatt
+    b.call("page.navigate", url=f"{base}/form")
+    s = b.call("page.snapshot")
+    ref = b.ref(s, "button", "Send message")
+    c = b.call("page.evaluate", expression=f"__bilby.classify({json.dumps(ref)})")
+    check("'Send' buttons need Wyatt's OK (send approval)", (c.get("value") or {}).get("send") is True, c.get("value"))
+    r = b.call("page.navigate", url="bilby://settings")
+    check("Muse can't open Bilby's own pages (settings, history)", r.get("error", {}).get("code") == "internal_page" or r.get("_status") == 400, r.get("error"))
     # one-time code field
     r = b.call("page.navigate", url=f"{base}/otp")
     check("one-time-code field detected", (r["state"]["otp"] or {}).get("ref"), r["state"]["otp"])

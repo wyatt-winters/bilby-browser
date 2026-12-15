@@ -1,0 +1,69 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>New tab</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src bilby: 'unsafe-inline'; script-src 'unsafe-inline'; img-src bilby: * data:">
+<link rel="stylesheet" href="bilby://assets/pages.css">
+<style>
+body{overflow:hidden;background:radial-gradient(1200px 700px at 15% -10%,#2bb5f026,transparent 60%),radial-gradient(900px 600px at 110% 110%,#8b5cf622,transparent 60%),var(--bg)}
+main{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;padding:0 24px;animation:in .5s cubic-bezier(.2,.8,.2,1)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+.emblem{width:132px;height:132px;filter:drop-shadow(0 10px 30px #2bb5f055);animation:float 6s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-6px)}}
+.clock{font-size:76px;text-align:center;font-weight:300;letter-spacing:-3px;line-height:1}
+.hello{color:var(--muted);margin-top:6px;text-align:center}
+form{width:min(640px,100%);position:relative}
+form svg{position:absolute;left:18px;top:16px;width:20px;height:20px;color:var(--muted)}
+#q{outline:none;width:100%;height:52px;padding:0 20px 0 50px;border-radius:26px;font-size:16px;background:#ffffff0d;border:1px solid var(--line2);backdrop-filter:blur(20px)}
+.engine{position:absolute;right:16px;top:15px;color:var(--dim);font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,96px);gap:14px;justify-content:center;width:min(760px,100%)}
+.tile{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 6px;border-radius:16px;color:var(--text);transition:background .15s,transform .15s}
+.tile:hover{background:#ffffff0d;text-decoration:none;transform:translateY(-2px)}
+.tile .ic{width:48px;height:48px;border-radius:14px;background:#ffffff10;display:grid;place-items:center;border:1px solid var(--line)}
+.tile img{width:24px;height:24px;border-radius:5px}
+.tile span{font-size:12px;color:var(--muted);max-width:88px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:-14px}
+.ws a{display:flex;align-items:center;gap:8px;height:34px;padding:0 14px 0 8px;border-radius:17px;background:#ffffff0b;border:1px solid var(--line);color:var(--text);font-size:13px;transition:background .15s,transform .15s}
+.ws a:hover{background:#ffffff16;text-decoration:none;transform:translateY(-1px)}
+.ws i{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font:700 11px/1 system-ui;font-style:normal;color:#fff}
+.ws img{width:18px;height:18px;border-radius:4px}
+.stats{position:fixed;left:24px;bottom:22px;display:flex;gap:26px;padding:14px 20px;border-radius:16px;background:#ffffff08;border:1px solid var(--line);backdrop-filter:blur(20px)}
+.stats b{display:block;font-size:24px;font-weight:700;letter-spacing:-.5px}
+.stats b.teal{color:var(--teal)} .stats b.violet{color:#a78bfa} .stats b.orange{color:var(--orange)}
+.stats span{color:var(--muted);font-size:12px}
+.brand{position:fixed;right:24px;bottom:24px;display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px}
+.brand svg{width:18px;height:18px;color:var(--teal)}
+</style></head><body>
+<main>
+  <img src="bilby://assets/bilby-256.png" class="emblem" alt="Bilby">
+  <div style="margin-top:-18px"><div class="clock" id="clock"></div><div class="hello" id="hello"></div></div>
+  <form id="f"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" autofocus placeholder="Search the web privately" autocomplete="off"><span class="engine" id="engine"></span></form>
+  <div class="ws" id="ws"></div>
+  <div class="tiles" id="tiles"></div>
+</main>
+<div class="stats" id="stats"></div>
+<div class="brand"><img src="bilby://assets/bilby-48.png" style="width:20px;height:20px">Bilby Browser</div>
+<script>
+const P = window.bilbyPage;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
+function tick() {
+  const d = new Date();
+  document.getElementById('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/, '');
+  const h = d.getHours();
+  document.getElementById('hello').textContent = (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + ', Wyatt';
+}
+tick(); setInterval(tick, 10000);
+(async () => {
+  const [st, sites, set] = await Promise.all([P.ask('stats'), P.ask('topSites'), P.ask('settings.get')]);
+  const top = sites.top;
+  const COLORS = { Gmail: '#ea4335', Calendar: '#4285f4', Drive: '#34a853', Docs: '#4285f4', Sheets: '#0f9d58', Meet: '#00897b' };
+  document.getElementById('ws').innerHTML = sites.workspace.map((w) => `<a href="${esc(w.url)}">${w.icon ? `<img src="${esc(w.icon)}">` : `<i style="background:${COLORS[w.name] || '#555'}">${w.name[0]}</i>`}${esc(w.name)}</a>`).join('');
+  document.getElementById('engine').textContent = set.searchEngineName;
+  const t = st.secondsSaved, time = t >= 3600 ? (t / 3600).toFixed(1) + ' h' : t >= 60 ? Math.round(t / 60) + ' min' : t + ' s';
+  const mb = st.bytesSaved / 1048576, bw = mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+  document.getElementById('stats').innerHTML = `<div><b class="teal">${fmt(st.blocked)}</b><span>Ads &amp; trackers blocked</span></div>
+    <div><b class="violet">${bw}</b><span>Data saved</span></div><div><b class="orange">${time}</b><span>Time saved</span></div>`;
+  document.getElementById('tiles').innerHTML = top.map((s) => { let h = ''; try { h = new URL(s.url).hostname.replace(/^www\./, ''); } catch (_) {}
+    return `<a class="tile" href="${esc(s.url)}"><div class="ic">${s.icon ? `<img src="${esc(s.icon)}">` : `<b>${esc(h[0] || '?').toUpperCase()}</b>`}</div><span>${esc(h)}</span></a>`; }).join('');
+})();
+document.getElementById('f').onsubmit = (e) => { e.preventDefault(); const q = document.getElementById('q').value.trim(); if (q) P.ask('go', q); };
+</script></body></html>

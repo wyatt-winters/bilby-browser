@@ -6,16 +6,18 @@ VER=$(node -p "require('$ROOT/package.json').version")
 EVER=$(node -p "require('$ROOT/node_modules/electron/package.json').version")
 W=$(mktemp -d /tmp/bbdeb.XXXX); trap 'rm -rf "$W"' EXIT
 P="$W/pkg"; O="$P/opt/bilby-browser"
-mkdir -p "$O/resources/app" "$P/usr/bin" "$P/usr/lib/systemd/user" "$P/usr/share/applications" "$P/usr/share/icons/hicolor/scalable/apps" "$P/usr/share/doc/bilby-browser" "$P/DEBIAN"
+mkdir -p "$O/resources/app" "$P/usr/bin" "$P/usr/lib/systemd/user" "$P/usr/share/applications" "$P/usr/share/icons/hicolor/256x256/apps" "$P/usr/share/icons/hicolor/512x512/apps" "$P/usr/share/icons/hicolor/48x48/apps" "$P/usr/share/doc/bilby-browser" "$P/DEBIAN"
 cp -a "$ROOT/node_modules/electron/dist/." "$O/"
 mv "$O/electron" "$O/bilby-browser"
 rm -f "$O/resources/default_app.asar"
-cp -a "$ROOT/package.json" "$ROOT/src" "$ROOT/lists" "$O/resources/app/"
+cp -a "$ROOT/package.json" "$ROOT/src" "$ROOT/lists" "$ROOT/test" "$O/resources/app/"
 ( cd "$O/resources/app" && npm install --omit=dev --no-audit --no-fund --ignore-scripts >/dev/null 2>&1 )
 install -m 0755 "$ROOT/packaging/bilby-browser.sh" "$P/usr/bin/bilby-browser"
 install -m 0644 "$ROOT/packaging/bilby-browser.service" "$P/usr/lib/systemd/user/"
 install -m 0644 "$ROOT/packaging/bilby-browser.desktop" "$P/usr/share/applications/"
-install -m 0644 "$ROOT/packaging/bilby-browser.svg" "$P/usr/share/icons/hicolor/scalable/apps/bilby-browser.svg"
+install -m 0644 "$ROOT/src/assets/bilby-256.png" "$P/usr/share/icons/hicolor/256x256/apps/bilby-browser.png"
+install -m 0644 "$ROOT/src/assets/bilby-512.png" "$P/usr/share/icons/hicolor/512x512/apps/bilby-browser.png"
+install -m 0644 "$ROOT/src/assets/bilby-48.png" "$P/usr/share/icons/hicolor/48x48/apps/bilby-browser.png"
 cp "$ROOT/README.md" "$ROOT/docs/ARCHITECTURE.md" "$ROOT/docs/API.md" "$P/usr/share/doc/bilby-browser/"
 cat > "$P/DEBIAN/control" <<CTL
 Package: bilby-browser
@@ -37,6 +39,7 @@ if [ "$1" = configure ]; then
     chown root:root /opt/bilby-browser/chrome-sandbox
     chmod 4755 /opt/bilby-browser/chrome-sandbox     # Chromium's sandbox helper (keeps the sandbox on)
     command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
 fi
 exit 0
 PI

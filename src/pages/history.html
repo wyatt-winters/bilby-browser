@@ -1,0 +1,23 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>History</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src bilby: 'unsafe-inline'; script-src 'unsafe-inline'; img-src bilby: * data:"><link rel="stylesheet" href="bilby://assets/pages.css"></head><body><div class="wrap">
+<h1><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</h1>
+<div style="display:flex;gap:10px;margin-bottom:18px"><input type="search" id="q" placeholder="Search history" style="flex:1"><button class="btn danger" id="clear">Clear all history</button></div>
+<div id="list"></div></div>
+<script>const P = window.bilbyPage; const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+async function load() {
+  const rows = await P.ask('history.search', document.getElementById('q').value);
+  const days = {};
+  for (const r of rows) { const d = new Date(r.t).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); (days[d] = days[d] || []).push(r); }
+  document.getElementById('list').innerHTML = rows.length ? Object.entries(days).map(([d, rs]) => '<h2>' + esc(d) + '</h2><div class="card">' + rs.map((r, i) =>
+    '<div class="item"><span class="sub" style="width:64px">' + new Date(r.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' +
+    (r.icon ? '<img class="fav" onerror="this.style.visibility=\'hidden\'" src="' + esc(r.icon) + '">' : '<span class="fav"></span>') +
+    '<div class="grow"><a class="t" style="display:block;color:var(--text)" href="' + esc(r.url) + '">' + esc(r.title) + '</a><div class="sub t">' + esc(r.url) + '</div></div>' +
+    '<button class="icon-btn" data-u="' + esc(r.url) + '" data-t="' + r.t + '" title="Remove"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>').join('') + '</div>').join('')
+    : '<div class="card empty">Nothing here yet.</div>';
+  for (const b of document.querySelectorAll('[data-u]')) b.onclick = async () => { await P.ask('history.delete', { url: b.dataset.u, t: Number(b.dataset.t) }); load(); };
+}
+document.getElementById('q').oninput = load;
+const clr = document.getElementById('clear');
+clr.onclick = async () => { if (clr.dataset.sure) { await P.ask('history.delete', 'all'); clr.textContent = 'Clear all history'; delete clr.dataset.sure; load(); }
+  else { clr.dataset.sure = 1; clr.textContent = 'Click again to clear everything'; setTimeout(() => { delete clr.dataset.sure; clr.textContent = 'Clear all history'; }, 4000); } };
+load();
+</script></body></html>

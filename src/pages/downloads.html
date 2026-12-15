@@ -1,0 +1,19 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Downloads</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src bilby: 'unsafe-inline'; script-src 'unsafe-inline'; img-src bilby: * data:"><link rel="stylesheet" href="bilby://assets/pages.css"></head><body><div class="wrap">
+<h1><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Downloads</h1>
+<div style="margin-bottom:16px" class="sub" id="folder"></div><div id="list"></div></div>
+<script>const P = window.bilbyPage; const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+const size = (n) => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+async function load() {
+  const r = await P.ask('downloads.list');
+  document.getElementById('folder').innerHTML = 'Saved to <a href="#" id="open">' + esc(r.folder) + '</a>';
+  document.getElementById('open').onclick = (e) => { e.preventDefault(); P.ask('downloads.showFolder'); };
+  const rows = r.downloads.slice().reverse();
+  document.getElementById('list').innerHTML = rows.length ? '<div class="card">' + rows.map((d) =>
+    '<div class="item"><svg viewBox="0 0 24 24" width="20" height="20" style="color:var(--muted)"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg><div class="grow"><div class="t">' + esc(d.name) + '</div>' +
+    '<div class="sub t">' + esc(d.url) + ' · ' + (d.state === 'completed' ? size(d.size) : d.state.replace(/_/g, ' ')) + '</div></div>' +
+    (d.state === 'completed' ? '<button class="btn" data-f="' + esc(d.file) + '">Show in folder</button>' : '') + '</div>').join('') + '</div>'
+    : '<div class="card empty">Nothing downloaded in this session.</div>';
+  for (const b of document.querySelectorAll('[data-f]')) b.onclick = () => P.ask('downloads.show', b.dataset.f);
+}
+load(); setInterval(load, 2000);
+</script></body></html>

@@ -9,6 +9,7 @@ const TIMEOUT_MS = 120000;
 const TITLES = {
   money: 'Bilby wants to spend money or place an order',
   destructive: 'Bilby wants to delete or close something',
+  send: 'Bilby wants to send or share as you',
   downloads: 'Bilby wants to download a file',
   permissions: 'A site is asking for a permission',
   vault: 'Bilby wants to sign in with a saved password',

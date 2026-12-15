@@ -38,6 +38,23 @@ Page-side code runs in two places:
 * **Main world, before any page script** (`Page.addScriptToEvaluateOnNewDocument`): fingerprint normalization,
   and the passkey detector.
 
+## 2b. The human side (0.2.0)
+
+* The toolbar is its own local page (`src/ui/chrome.html`), above the active tab. Panels (Shields, downloads,
+  menu, address suggestions) stretch it transparently over the page while open, so they can float over the page.
+* Bilby's own pages are a privileged `bilby://` scheme served from `src/pages/`. Only those pages get the
+  `bilbyPage` bridge: its preload checks the scheme, and the main process checks the sender's URL on every
+  call. The settings page can only change a fixed list of settings, to valid values. The API refuses to
+  navigate to, read, click or screenshot `bilby://` pages, so Muse can't read history or loosen its own approvals.
+* History, bookmarks and lifetime Shields stats are small JSON files in the data folder. Private tabs use an
+  in-memory partition and are never saved or put in history.
+* Using the toolbar (address, tabs, back/forward, new tab, links from other apps) switches control to Wyatt.
+  Keyboard shortcuts in a page only fire from the real keyboard, never from Muse's injected keys.
+* Alerts and confirms go to Wyatt as native dialogs while he has control, and to Muse otherwise.
+* Google Workspace: the user agent and client hints say Chrome (the engine is Chromium) so Google sign-in
+  accepts the browser. Meet uses PipeWire screen capture with KDE's picker. Notifications are allowed only
+  for Gmail, Calendar, Chat and Meet.
+
 ## 3. Control API design
 
 * JSON-RPC style: `POST /v1/call {"method","params"}`, or the same over `ws://127.0.0.1:8790/v1/ws` with
@@ -83,6 +100,7 @@ Page-side code runs in two places:
 * **Approvals** go to Wyatt as Allow / Deny / Allow for this site today; no answer in 2 minutes = Deny:
   * money: a click or submit whose text says pay/buy/purchase/place order/checkout/subscribe/donate/transfer…,
     or any submit in a form with card fields
+  * send: Send / Reply / Forward / Post / Share / Invite buttons (Gmail, Drive sharing, social), and Ctrl+Enter
   * destructive: delete/close/cancel account, subscription, "permanently"
   * downloads, site permissions (camera, mic, location, clipboard), credential fills, `page.evaluate` in
     the page's own world

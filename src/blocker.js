@@ -18,8 +18,9 @@ const TYPES = {
 };
 
 class Blocker {
-  constructor(log = () => {}) {
+  constructor(log = () => {}, onBlocked = () => {}) {
     this.log = log;
+    this.onBlocked = onBlocked;        // lifetime counters for the new tab page
     this.engines = { ads: null, trackers: null };
     this.stats = new Map();        // webContentsId -> {ads, trackers, params, cookies, cosmetic, top: [host...]}
     this.topUrl = new Map();       // webContentsId -> current page URL
@@ -126,7 +127,7 @@ class Blocker {
         if (details.resourceType === 'mainFrame') {
           if (s.stripTrackingParams) {
             const clean = stripParams(details.url);
-            if (clean !== details.url) { this.stat(id).params++; return cb({ redirectURL: clean }); }
+            if (clean !== details.url) { this.stat(id).params++; this.onBlocked('params'); return cb({ redirectURL: clean }); }
           }
           return cb({});
         }
@@ -137,7 +138,7 @@ class Blocker {
         for (const cat of ['trackers', 'ads']) {
           const m = this.match(cat, details, source);
           if (m) {
-            const st = this.stat(id); st[cat]++;
+            const st = this.stat(id); st[cat]++; this.onBlocked(cat);
             const h = getHostname(details.url) || '?'; st.hosts[h] = (st.hosts[h] || 0) + 1;
             // Some rules swap the script for a harmless stand-in (so the page doesn't break); still counted.
             if (m.redirect && m.redirect.dataUrl) return cb({ redirectURL: m.redirect.dataUrl });

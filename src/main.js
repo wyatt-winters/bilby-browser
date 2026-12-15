@@ -1,22 +1,28 @@
 'use strict';
-// Bilby Browser main process: window, tabs, profiles, persistence, downloads, permissions, control API.
+// Bilby Browser main process: window and toolbar, tabs, profiles, Bilby pages, persistence, downloads,
+// permissions, Google Workspace support, and the control API.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { app, BaseWindow, WebContentsView, session, ipcMain, Menu } = require('electron');
+const { app, BaseWindow, WebContentsView, session, ipcMain, Menu, clipboard, shell, protocol, net, nativeImage, desktopCapturer } = require('electron');
 const config = require('./config');
 const { Tab } = require('./tab');
 const { Blocker } = require('./blocker');
 const { Approvals } = require('./approve');
+const { Store } = require('./store');
 const { startApi } = require('./api');
-const { normalizeUrl, sanitizeProfile } = require('./util');
+const { normalizeUrl, sanitizeProfile, ENGINES, engine } = require('./util');
 
 const VERSION = require('../package.json').version;
 const argv = process.argv.slice(1);
 // Headless = the same window, shown on an invisible X display (the launcher starts Xvfb for it), so pages
 // render, take input and screenshot exactly as when Wyatt watches. Chromium skips work for hidden windows.
 const HEADLESS = argv.includes('--headless') || process.env.BILBY_BROWSER_HEADLESS === '1';
-const UI_HEIGHT = 64;
+const PAGES = path.join(__dirname, 'pages');
+const ASSETS = path.join(__dirname, 'assets');
+const INTERNAL = new Set(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'about']);
+const PRIVATE = 'private';
+const WORKSPACE_NOTIFY = /(^|\.)(mail|calendar|chat|meet)\.google\.com$/;
 
 if (argv.includes('--no-gpu') || process.env.BILBY_BROWSER_NO_GPU === '1') app.disableHardwareAcceleration();
 if (process.env.BILBY_BROWSER_TEST_RESOLVE) {                     // tests only: map made-up hostnames to the local fixture server
@@ -26,10 +32,13 @@ if (process.env.BILBY_BROWSER_TEST_RESOLVE) {                     // tests only:
 for (const s of ['disable-background-networking', 'disable-component-update', 'disable-domain-reliability',
   'disable-breakpad', 'no-pings', 'disable-sync', 'metrics-recording-only']) app.commandLine.appendSwitch(s);
 app.commandLine.appendSwitch('disable-features', 'AutofillServerCommunication,OptimizationHints,MediaRouter,Translate,InterestFeedContentSuggestions,PasswordManagerOnboarding');
+app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');   // Meet screen sharing on Wayland
 app.setName('Bilby Browser');
 app.setPath('userData', config.paths.data);
+protocol.registerSchemesAsPrivileged([{ scheme: 'bilby', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 function log(msg) { process.stdout.write(`[bilby-browser] ${msg}\n`); }
+const isInternal = (u) => /^bilby:/i.test(u || '');
 
 class Manager {
   constructor() {
@@ -38,17 +47,31 @@ class Manager {
     this.active = null;
     this.nextId = 1;
     this.control = 'agent';            // "agent" | "human"
-    this.waitingFor = null;            // why the strip says "Waiting for you"
+    this.waitingFor = null;            // why the toolbar says "Waiting for you"
     this.listeners = new Set();        // WebSocket clients for events
     this.downloads = [];
     this.newTabs = [];                 // tabs opened by pages since the last result
+    this.closed = [];                  // recently closed tabs (Ctrl+Shift+T)
     this.permissionGrants = new Map(); // "origin|permission" -> true/false (this session)
-    this.blocker = new Blocker(log);
-    const WAIT = { money: 'OK to spend money?', destructive: 'OK to delete?', downloads: 'OK to download?', permissions: 'site permission', vault: 'OK to sign in?', evalMainWorld: 'OK to run code?' };
+    this.store = new Store();
+    this.store.seedWorkspace(config.settings().workspace.account);
+    this.blocker = new Blocker(log, (kind) => this.store.count(kind));
+    const WAIT = { money: 'OK to spend money?', destructive: 'OK to delete?', send: 'OK to send?', downloads: 'OK to download?',
+      permissions: 'site permission', vault: 'OK to sign in?', evalMainWorld: 'OK to run code?' };
     this.approvals = new Approvals(() => this.win, (p) => { this.waitingFor = p ? (WAIT[p.kind] || p.kind) : null; this.paintUi(); this.event('approval', p); });
     this.sessionsReady = new Set();
-    const chromeVer = process.versions.chrome;
-    this.userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer.split('.')[0]}.0.0.0 Safari/537.36`;
+    this.chromeHeight = 88;
+    this.overlay = false;
+    this.findOpen = false;
+    this.find = null;
+    const major = process.versions.chrome.split('.')[0];
+    this.userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+    // Google sign-in refuses browsers it can't identify, so Bilby presents itself as the Chrome it's built on.
+    this.uaMetadata = {
+      brands: [{ brand: 'Chromium', version: major }, { brand: 'Google Chrome', version: major }, { brand: 'Not)A;Brand', version: '99' }],
+      fullVersionList: [{ brand: 'Chromium', version: process.versions.chrome }, { brand: 'Google Chrome', version: process.versions.chrome }, { brand: 'Not)A;Brand', version: '99.0.0.0' }],
+      platform: 'Linux', platformVersion: '', architecture: 'x86', model: '', mobile: false, bitness: '64', wow64: false,
+    };
   }
 
   settings() { return config.settings(); }
@@ -64,33 +87,49 @@ class Manager {
     for (const ws of this.listeners) { try { ws.send(msg); } catch (_) { /* gone */ } }
   }
 
-  // ---- window and UI strip -----------------------------------------------------------------
+  // ---- window and toolbar --------------------------------------------------------------------
   createWindow() {
-    this.win = new BaseWindow({ width: 1440, height: 920, show: true, title: 'Bilby Browser', backgroundColor: '#0f1115' });
+    const icon = nativeImage.createFromPath(path.join(ASSETS, 'bilby-256.png'));
+    this.win = new BaseWindow({ width: 1440, height: 920, minWidth: 640, minHeight: 420, show: true, title: 'Bilby Browser',
+      backgroundColor: '#0c0e12', icon });
     this.ui = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'ui/preload.js'), contextIsolation: true, sandbox: true } });
+    this.ui.setBackgroundColor('#12151b');
     this.win.contentView.addChildView(this.ui);
-    this.ui.webContents.loadFile(path.join(__dirname, 'ui/strip.html'));
+    this.ui.webContents.loadFile(path.join(__dirname, 'ui/chrome.html'));
     this.ui.webContents.on('did-finish-load', () => this.paintUi());
+    this.ui.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 3) log(`toolbar: ${e.message} (${e.lineNumber})`); });
+    this.ui.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && this.shortcut(input)) e.preventDefault(); });
     this.win.on('resize', () => this.layout());
     this.win.on('closed', () => { this.win = null; app.quit(); });
     ipcMain.on('ui', (e, cmd, arg) => { if (e.sender === this.ui.webContents) this.uiCommand(cmd, arg); });
+    ipcMain.handle('ui-ask', (e, cmd, arg) => (e.sender === this.ui.webContents ? this.uiAsk(cmd, arg) : null));
+    ipcMain.handle('page-ask', (e, cmd, arg) => {
+      const u = (e.senderFrame && e.senderFrame.url) || '';
+      if (!isInternal(u)) throw new Error('not a Bilby page');       // only bilby:// pages, never websites
+      return this.pageAsk(e.sender, cmd, arg);
+    });
     this.layout();
   }
 
   layout() {
     if (!this.win) return;
     const b = this.win.getContentBounds();
-    this.ui.setBounds({ x: 0, y: 0, width: b.width, height: UI_HEIGHT });
+    const h = this.chromeHeight;
+    this.ui.setBounds({ x: 0, y: 0, width: b.width, height: this.overlay ? b.height : h });
     const t = this.tabs.get(this.active);
-    if (t && !t.sleeping) t.view.setBounds({ x: 0, y: UI_HEIGHT, width: b.width, height: Math.max(100, b.height - UI_HEIGHT) });
+    if (t && !t.sleeping) t.view.setBounds({ x: 0, y: h, width: b.width, height: Math.max(100, b.height - h) });
   }
+
+  raiseUi() { if (this.win) this.win.contentView.addChildView(this.ui); }     // toolbar stays above the page
 
   showTab(tab) {
     for (const t of this.tabs.values()) if (t !== tab && !t.sleeping) this.detachView(t);
     if (tab.sleeping) tab.wake();
     this.win.contentView.addChildView(tab.view);
+    this.raiseUi();
     this.active = tab.id;
     tab.lastUsed = Date.now();
+    if (this.findOpen) this.closeFind();
     this.layout();
     this.paintUi();
   }
@@ -99,29 +138,158 @@ class Manager {
     try { if (this.win) this.win.contentView.removeChildView(tab.view); } catch (_) { /* not attached */ }
   }
 
-  paintUi() {
-    if (!this.ui || this.ui.webContents.isDestroyed()) return;
-    const tabs = this.order.map((id) => this.tabs.get(id)).filter(Boolean).map((t) => ({
-      id: t.id, title: t.lastTitle || t.lastUrl, url: t.lastUrl, sleeping: t.sleeping, profile: t.profile }));
-    const a = this.tabs.get(this.active);
-    let waiting = this.waitingFor;
-    if (!waiting && a && a.passkey) waiting = 'passkey sign-in';
-    this.ui.webContents.send('state', { tabs, active: this.active, control: this.control, waiting,
-      url: a ? (a.sleeping ? a.lastUrl : a.wc.getURL()) : '', blocked: a && !a.sleeping ? this.blocker.counts(a.wc.id).total : 0 });
+  tabState(t) {
+    const url = t.sleeping ? t.lastUrl : (t.wc.getURL() || t.lastUrl);
+    return { id: t.id, title: t.sleeping ? t.lastTitle : (t.wc.getTitle() || t.lastTitle || ''), url, favicon: isInternal(url) ? 'bilby' : t.favicon,
+      loading: !t.sleeping && t.wc.isLoading(), sleeping: t.sleeping, profile: t.profile, private: t.profile === PRIVATE, agent: !!t.byAgent };
   }
 
+  paintUi() {
+    if (!this.ui || this.ui.webContents.isDestroyed()) return;
+    clearTimeout(this.paintTimer);
+    this.paintTimer = setTimeout(() => this.paintNow(), 16);
+  }
+
+  paintNow() {
+    if (!this.ui || this.ui.webContents.isDestroyed()) return;
+    const s = this.settings();
+    const a = this.tabs.get(this.active);
+    const url = a ? (a.sleeping ? a.lastUrl : (a.wc.getURL() || a.lastUrl)) : '';
+    let host = '';
+    try { host = new URL(url).hostname; } catch (_) { /* about:blank */ }
+    let waiting = this.waitingFor;
+    if (!waiting && a && a.passkey) waiting = 'passkey sign-in';
+    if (!waiting && a && a.challenge) waiting = 'solve the check';
+    const live = a && !a.sleeping;
+    this.ui.webContents.send('state', {
+      tabs: this.order.map((id) => this.tabs.get(id)).filter(Boolean).map((t) => this.tabState(t)),
+      active: this.active, control: this.control, waiting, url,
+      secure: isInternal(url) ? 'internal' : url.startsWith('https:') ? 'https' : url.startsWith('http:') ? 'http' : 'none',
+      canBack: live && a.wc.navigationHistory.canGoBack(), canFwd: live && a.wc.navigationHistory.canGoForward(),
+      loading: live && a.wc.isLoading(), bookmarked: this.store.isBookmarked(url),
+      blocked: live ? this.blocker.counts(a.wc.id) : {}, shieldsOn: s.blocking.enabled && !(host && this.blocker.allowed(host)),
+      fingerprint: s.fingerprint.normalize, zoom: live ? Math.round(100 * Math.pow(1.2, a.wc.getZoomLevel())) : 100,
+      downloads: this.downloads.slice(-20), bookmarks: this.store.bookmarks.data.items.slice(0, 40),
+      showBookmarks: s.showBookmarks, find: this.find,
+    });
+  }
+
+  // Toolbar commands. Anything that steers the browser (typing an address, switching tabs…) is Wyatt
+  // taking over, so Muse pauses instead of fighting him for the page.
   uiCommand(cmd, arg) {
     const t = this.tabs.get(this.active);
-    if (cmd === 'takeover') this.setControl('human');
-    else if (cmd === 'handback') this.setControl('agent');
-    else if (cmd === 'switch') { const x = this.tabs.get(Number(arg)); if (x) this.showTab(x); }
-    else if (this.control !== 'human') return;                  // the rest only while Wyatt has control
-    else if (cmd === 'back' && t && t.wc.navigationHistory.canGoBack()) t.wc.navigationHistory.goBack();
-    else if (cmd === 'forward' && t && t.wc.navigationHistory.canGoForward()) t.wc.navigationHistory.goForward();
-    else if (cmd === 'reload' && t) t.wc.reload();
-    else if (cmd === 'go' && t) t.wc.loadURL(normalizeUrl(String(arg))).catch(() => {});
-    else if (cmd === 'newtab') this.open({ url: 'about:blank' });
-    else if (cmd === 'close' && arg) this.close(Number(arg));
+    const steer = ['go', 'openbg', 'back', 'forward', 'reload', 'stop', 'newtab', 'private', 'close', 'switch', 'reopen', 'devtools'];
+    if (steer.includes(cmd) && this.control !== 'human') this.setControl('human');
+    switch (cmd) {
+      case 'height': if (Number(arg) > 40 && Number(arg) !== this.chromeHeight) { this.chromeHeight = Number(arg); this.layout(); } break;
+      case 'overlay': this.overlay = !!arg; this.ui.setBackgroundColor(this.overlay ? '#00000000' : '#12151b'); this.layout(); if (!arg && t && !t.sleeping) t.wc.focus(); break;
+      case 'takeover': this.setControl('human'); break;
+      case 'handback': this.setControl('agent'); break;
+      case 'switch': { const x = this.tabs.get(Number(arg)); if (x) this.showTab(x); break; }
+      case 'close': this.close(Number(arg)); break;
+      case 'newtab': this.open({ url: 'bilby://newtab', profile: this.lastHumanProfile() }); break;
+      case 'private': this.open({ url: 'bilby://newtab', profile: PRIVATE }); break;
+      case 'reopen': { const c = this.closed.pop(); if (c) this.open({ url: c.url, profile: c.profile }); break; }
+      case 'go': if (t) this.navigateHuman(t, arg); break;
+      case 'openbg': this.open({ url: normalizeUrl(String(arg), this.settings().searchEngine), profile: t ? t.profile : undefined, background: true }); break;
+      case 'back': if (t && t.wc.navigationHistory.canGoBack()) t.wc.navigationHistory.goBack(); break;
+      case 'forward': if (t && t.wc.navigationHistory.canGoForward()) t.wc.navigationHistory.goForward(); break;
+      case 'reload': if (t) t.wc.reload(); break;
+      case 'stop': if (t) t.wc.stop(); break;
+      case 'bookmark': if (t) { this.store.toggleBookmark(t.wc.getURL(), t.wc.getTitle(), t.favicon); this.paintUi(); } break;
+      case 'shields': this.setShields(t, !!arg); break;
+      case 'bmbar': this.setSetting('showBookmarks', !this.settings().showBookmarks); break;
+      case 'zoomIn': case 'zoomOut': case 'zoomReset': if (t) { const z = t.wc.getZoomLevel(); t.wc.setZoomLevel(cmd === 'zoomReset' ? 0 : Math.max(-3, Math.min(5, z + (cmd === 'zoomIn' ? 0.5 : -0.5)))); this.paintUi(); } break;
+      case 'find': if (t && arg && arg.text) t.wc.findInPage(arg.text, { forward: arg.forward !== false, findNext: !!arg.next }); else if (t) { t.wc.stopFindInPage('clearSelection'); this.find = null; this.paintUi(); } break;
+      case 'findClose': this.closeFind(); break;
+      case 'showFile': if (arg) shell.showItemInFolder(String(arg)); break;
+      case 'devtools': if (t) t.wc.openDevTools({ mode: 'detach' }); break;
+      case 'shortcut': this.shortcut(parseKey(String(arg))); break;
+      default:
+    }
+  }
+
+  async uiAsk(cmd, arg) {
+    if (cmd === 'suggest') return this.store.suggest(arg);
+    return null;
+  }
+
+  lastHumanProfile() {
+    const t = this.tabs.get(this.active);
+    return t && t.profile !== PRIVATE ? t.profile : this.settings().defaultProfile;
+  }
+
+  navigateHuman(t, input) {
+    const u = normalizeUrl(String(input), this.settings().searchEngine);
+    t.wc.loadURL(u).catch(() => {});
+    t.wc.focus();
+  }
+
+  openFind() {
+    this.findOpen = true;
+    this.ui.webContents.send('openFind');
+    this.ui.webContents.focus();
+  }
+  closeFind() {
+    const t = this.tabs.get(this.active);
+    if (t && !t.sleeping) t.wc.stopFindInPage('clearSelection');
+    this.findOpen = false; this.find = null;
+    if (this.ui) this.ui.webContents.send('closeFind');
+  }
+
+  setShields(t, on) {
+    if (!t) return;
+    let host = '';
+    try { host = new URL(t.wc.getURL()).hostname; } catch (_) { return; }
+    const s = JSON.parse(JSON.stringify(this.settings()));
+    const list = new Set(s.blocking.allowlist || []);
+    if (on) { for (const h of [...list]) if (host === h || host.endsWith('.' + h)) list.delete(h); } else list.add(host);
+    s.blocking.allowlist = [...list];
+    config.saveSettings(s);
+    t.wc.reload();
+  }
+
+  setSetting(key, value) {
+    const s = JSON.parse(JSON.stringify(this.settings()));
+    const parts = key.split('.');
+    let o = s;
+    for (const p of parts.slice(0, -1)) o = o[p] = o[p] || {};
+    o[parts[parts.length - 1]] = value;
+    config.saveSettings(s);
+    this.paintUi();
+    return s;
+  }
+
+  // Keyboard shortcuts (Brave/Chrome style). Returns true when handled.
+  shortcut(input) {
+    const k = typeof input === 'string' ? input : keyName(input);
+    const t = this.tabs.get(this.active);
+    const map = {
+      'ctrl+t': () => this.uiCommand('newtab'), 'ctrl+shift+n': () => this.uiCommand('private'),
+      'ctrl+w': () => t && this.uiCommand('close', t.id), 'ctrl+f4': () => t && this.uiCommand('close', t.id),
+      'ctrl+shift+t': () => this.uiCommand('reopen'),
+      'ctrl+l': () => { this.ui.webContents.focus(); this.ui.webContents.send('focusUrl'); }, 'alt+d': () => map['ctrl+l'](), 'f6': () => map['ctrl+l'](),
+      'ctrl+tab': () => this.cycle(1), 'ctrl+shift+tab': () => this.cycle(-1), 'ctrl+pagedown': () => this.cycle(1), 'ctrl+pageup': () => this.cycle(-1),
+      'ctrl+r': () => this.uiCommand('reload'), 'f5': () => this.uiCommand('reload'), 'ctrl+shift+r': () => t && t.wc.reloadIgnoringCache(),
+      'alt+arrowleft': () => this.uiCommand('back'), 'alt+arrowright': () => this.uiCommand('forward'),
+      'ctrl+d': () => this.uiCommand('bookmark'), 'ctrl+shift+b': () => this.uiCommand('bmbar'),
+      'ctrl+h': () => this.uiCommand('go', 'bilby://history'), 'ctrl+j': () => this.uiCommand('go', 'bilby://downloads'),
+      'ctrl+shift+o': () => this.uiCommand('go', 'bilby://bookmarks'),
+      'ctrl+f': () => this.openFind(), 'ctrl+=': () => this.uiCommand('zoomIn'), 'ctrl++': () => this.uiCommand('zoomIn'),
+      'ctrl+shift++': () => this.uiCommand('zoomIn'), 'ctrl+-': () => this.uiCommand('zoomOut'), 'ctrl+0': () => this.uiCommand('zoomReset'),
+      'f12': () => this.uiCommand('devtools'), 'ctrl+shift+i': () => this.uiCommand('devtools'),
+      'ctrl+shift+space': () => this.toggleControl(),
+    };
+    for (let i = 1; i <= 8; i++) map[`ctrl+${i}`] = () => { const id = this.order[i - 1]; if (id) this.uiCommand('switch', id); };
+    map['ctrl+9'] = () => { const id = this.order[this.order.length - 1]; if (id) this.uiCommand('switch', id); };
+    if (map[k]) { map[k](); return true; }
+    return false;
+  }
+
+  cycle(dir) {
+    if (this.order.length < 2) return;
+    const i = this.order.indexOf(this.active);
+    this.uiCommand('switch', this.order[(i + dir + this.order.length) % this.order.length]);
   }
 
   setControl(who) {
@@ -134,32 +302,124 @@ class Manager {
   }
   toggleControl() { this.setControl(this.control === 'agent' ? 'human' : 'agent'); }
 
+  // ---- Bilby pages (bilby://…) ---------------------------------------------------------------
+  async pageAsk(sender, cmd, arg) {
+    const s = this.settings();
+    switch (cmd) {
+      case 'stats': return this.store.lifetime();
+      case 'topSites': {
+        const top = this.store.topSites(8);
+        const acct = encodeURIComponent(s.workspace.account || '');
+        const q = acct ? `?authuser=${acct}` : '';
+        const ws = [['Gmail', `https://mail.google.com/mail/u/${acct || 0}/`], ['Calendar', `https://calendar.google.com/calendar/u/${acct || 0}/r`],
+          ['Drive', `https://drive.google.com/drive/u/${acct || 0}/my-drive`], ['Docs', `https://docs.google.com/document/u/${acct || 0}/`],
+          ['Sheets', `https://docs.google.com/spreadsheets/u/${acct || 0}/`], ['Meet', `https://meet.google.com/${q}`]];
+        return { top, workspace: ws.map(([name, url]) => ({ name, url, icon: this.store.iconFor(url) })) };
+      }
+      case 'go': {
+        const t = [...this.tabs.values()].find((x) => !x.sleeping && x.wc === sender);
+        if (t) { if (this.control !== 'human') this.setControl('human'); this.navigateHuman(t, arg); }
+        return true;
+      }
+      case 'settings.get': return { settings: s, engines: ENGINES, searchEngineName: engine(s.searchEngine).name };
+      case 'settings.set': return this.pageSetSetting(arg);
+      case 'history.search': return this.store.searchHistory(arg || '', 300);
+      case 'history.delete': this.store.deleteHistory(arg); return true;
+      case 'bookmarks.list': return this.store.bookmarks.data.items;
+      case 'bookmarks.remove': this.store.removeBookmark(arg); this.paintUi(); return true;
+      case 'bookmarks.rename': this.store.renameBookmark(arg.url, String(arg.title).slice(0, 200)); this.paintUi(); return true;
+      case 'downloads.list': return { folder: config.paths.downloads, downloads: this.downloads };
+      case 'downloads.show': shell.showItemInFolder(String(arg)); return true;
+      case 'downloads.showFolder': shell.openPath(config.paths.downloads); return true;
+      case 'lists.update': return this.blocker.update(true);
+      case 'clear': return this.clearData(arg);
+      case 'about': return { 'Bilby Browser': VERSION, Chromium: process.versions.chrome, Electron: process.versions.electron, V8: process.versions.v8,
+        'Control API': `127.0.0.1:${s.port}`, 'Profiles and data': config.paths.data, Downloads: config.paths.downloads };
+      default: throw new Error(`unknown ${cmd}`);
+    }
+  }
+
+  // Only these settings can be changed from the settings page, and only to these kinds of values.
+  pageSetSetting({ key, value }) {
+    const bool = ['showBookmarks', 'humanInput', 'blocking.enabled', 'blocking.cosmetic', 'blocking.stripTrackingParams',
+      'blocking.autoUpdate', 'fingerprint.normalize', 'workspace.notifications'];
+    const enums = { where: ['desk', 'hidden', 'screen'], searchEngine: ENGINES.map((e) => e.id),
+      'blocking.thirdPartyCookies': ['block-trackers', 'block-all', 'allow'] };
+    let ok = false;
+    if (bool.includes(key)) { value = !!value; ok = true; }
+    else if (enums[key]) ok = enums[key].includes(value);
+    else if (/^approvals\.(money|destructive|send|downloads|permissions|vault|evalMainWorld)$/.test(key)) ok = ['ask', 'allow', 'deny'].includes(value);
+    else if (key === 'blocking.allowlist') { value = (value || []).map(String).filter((h) => /^[a-z0-9.-]+$/i.test(h)); ok = true; }
+    else if (key === 'blocking.customLists') { value = (value || []).map(String).filter((u) => /^https:\/\//.test(u)); ok = true; }
+    else if (key === 'workspace.account') { value = String(value || '').trim(); ok = value === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); }
+    if (!ok) throw new Error(`can't set ${key} to that`);
+    const s = this.setSetting(key, value);
+    if (key === 'blocking.customLists') this.blocker.update(true).catch(() => {});
+    return { settings: s, engines: ENGINES, searchEngineName: engine(s.searchEngine).name };
+  }
+
+  async clearData(what) {
+    if (what === 'history') { this.store.deleteHistory('all'); return true; }
+    for (const p of this.sessionsReady) {
+      const ses = session.fromPartition(partition(p));
+      if (what === 'cookies') await ses.clearStorageData();
+      if (what === 'cache') await ses.clearCache();
+    }
+    return true;
+  }
+
   // ---- profiles ----------------------------------------------------------------------------
   prepareSession(profile) {
     if (this.sessionsReady.has(profile)) return;
     this.sessionsReady.add(profile);
-    const ses = session.fromPartition(`persist:${profile}`);
+    const ses = session.fromPartition(partition(profile));
     ses.setUserAgent(this.userAgent);
     ses.setSpellCheckerEnabled(false);
     this.blocker.attach(ses);
+    ses.protocol.handle('bilby', (req) => this.serveInternal(req));
     ses.setPermissionRequestHandler((wc, permission, cb, details) => this.permission(wc, permission, details).then(cb, () => cb(false)));
     ses.setPermissionCheckHandler((_wc, permission, origin) => {
       if (['fullscreen', 'clipboard-sanitized-write', 'pointerLock'].includes(permission)) return true;
+      if (permission === 'notifications') return this.notifyAllowed(origin);
       return this.permissionGrants.get(`${origin}|${permission}`) === true;
     });
+    // Screen sharing (Google Meet "Present"): KDE's own picker chooses the screen or window, after Wyatt's OK.
+    ses.setDisplayMediaRequestHandler(async (request, cb) => {
+      const r = await this.approvals.ask('permissions', hostOf(request.securityOrigin), 'It wants to share your screen');
+      if (!r.allowed) return cb({});
+      try {
+        const sources = await desktopCapturer.getSources({ types: ['screen'] });
+        cb(sources[0] ? { video: sources[0] } : {});
+      } catch (_) { cb({}); }
+    }, { useSystemPicker: true });
     ses.on('will-download', (e, item, wc) => this.download(item, wc, profile));
+  }
+
+  notifyAllowed(origin) {
+    try { return this.settings().workspace.notifications && WORKSPACE_NOTIFY.test(new URL(origin).hostname); } catch (_) { return false; }
+  }
+
+  serveInternal(req) {
+    const u = new URL(req.url);
+    if (u.hostname === 'assets') {
+      const f = path.basename(u.pathname);
+      const dir = f.endsWith('.css') ? PAGES : ASSETS;
+      return net.fetch('file://' + path.join(dir, f));
+    }
+    const page = INTERNAL.has(u.hostname) ? u.hostname : 'newtab';
+    return net.fetch('file://' + path.join(PAGES, `${page}.html`));
   }
 
   async permission(wc, permission, details) {
     if (['fullscreen', 'clipboard-sanitized-write', 'pointerLock'].includes(permission)) return true;
-    if (permission === 'notifications') return false;
     let origin = '';
     try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch (_) { /* opaque */ }
+    if (permission === 'notifications') return this.notifyAllowed(origin);
     const key = `${origin}|${permission}`;
     if (this.permissionGrants.has(key)) return this.permissionGrants.get(key);
     const tab = this.tabByWc(wc);
     if (tab) tab.dialogsSeen.push({ type: 'permission', permission, origin });
-    const host = origin.replace(/^https?:\/\//, '');
+    const host = hostOf(origin);
     const r = await this.approvals.ask('permissions', host, `It wants: ${permission}${details.mediaTypes ? ' (' + details.mediaTypes.join(', ') + ')' : ''}`);
     this.permissionGrants.set(key, r.allowed);
     if (tab) tab.dialogsSeen.push({ type: 'permission_answer', permission, origin, allowed: r.allowed, how: r.how });
@@ -167,7 +427,7 @@ class Manager {
   }
 
   download(item, wc, profile) {
-    const dir = path.join(config.paths.downloads, profile);
+    const dir = path.join(config.paths.downloads, profile === PRIVATE ? 'private' : profile);
     fs.mkdirSync(dir, { recursive: true });
     const name = path.basename(item.getFilename()).replace(/[/\\]/g, '_') || 'download';
     let target = path.join(dir, name);
@@ -176,34 +436,38 @@ class Manager {
     item.pause();
     const tab = this.tabByWc(wc);
     const rec = { id: this.downloads.length + 1, tab: tab ? tab.id : null, url: item.getURL(), file: target, name: path.basename(target),
-      size: item.getTotalBytes(), state: 'waiting_for_approval', started: Date.now() };
+      size: item.getTotalBytes(), total: item.getTotalBytes(), received: 0, state: 'waiting_for_approval', started: Date.now() };
     this.downloads.push(rec);
     if (tab) tab.dialogsSeen.push({ type: 'download', file: rec.name });
-    let host = '';
-    try { host = new URL(item.getURL()).hostname; } catch (_) { /* data: */ }
-    this.approvals.ask('downloads', host, `${rec.name}${rec.size > 0 ? ` (${Math.round(rec.size / 1024)} KB)` : ''}\nSaved to ${dir}`).then((r) => {
+    const byHuman = this.control === 'human';
+    const go = (r) => {
       rec.approval = r.how;
-      if (!r.allowed) { rec.state = 'denied'; item.cancel(); this.event('download', rec); return; }
-      rec.state = 'downloading';
-      item.resume();
-    });
+      if (!r.allowed) { rec.state = 'denied'; item.cancel(); this.event('download', rec); this.paintUi(); return; }
+      rec.state = 'downloading'; item.resume(); this.paintUi();
+    };
+    // Wyatt clicking a download himself doesn't need to approve it.
+    if (byHuman) go({ allowed: true, how: 'Wyatt downloaded it' });
+    else this.approvals.ask('downloads', hostOf(item.getURL()), `${rec.name}${rec.size > 0 ? ` (${Math.round(rec.size / 1024)} KB)` : ''}\nSaved to ${dir}`).then(go);
+    item.on('updated', () => { rec.received = item.getReceivedBytes(); rec.total = item.getTotalBytes(); this.paintUi(); });
     item.on('done', (_e, st) => {
       if (rec.state === 'denied') return;
       rec.state = st === 'completed' ? 'completed' : st; rec.size = item.getReceivedBytes(); rec.finished = Date.now();
-      this.event('download', rec);
+      this.event('download', rec); this.paintUi();
     });
   }
 
   // ---- tabs --------------------------------------------------------------------------------
-  open({ url = 'about:blank', profile, background = false, opener = null, restored = false } = {}) {
-    profile = sanitizeProfile(profile || this.settings().defaultProfile);
+  open({ url = 'about:blank', profile, background = false, opener = null, restored = false, byAgent = false } = {}) {
+    profile = profile === PRIVATE ? PRIVATE : sanitizeProfile(profile || this.settings().defaultProfile);
     this.prepareSession(profile);
-    const tab = new Tab(this, { id: this.nextId++, profile, url: normalizeUrl(url), restored });
+    const tab = new Tab(this, { id: this.nextId++, profile, url: normalizeUrl(url, this.settings().searchEngine), restored, partition: partition(profile) });
     tab.opener = opener;
+    tab.byAgent = byAgent;
     this.tabs.set(tab.id, tab);
-    this.order.push(tab.id);
+    const at = opener ? this.order.indexOf(opener) + 1 : this.order.length;
+    this.order.splice(at > 0 ? at : this.order.length, 0, tab.id);
     if (opener) this.newTabs.push(tab.id);
-    if (!background || !this.active) this.showTab(tab); else this.detachView(tab);
+    if (!background || !this.active) this.showTab(tab); else { this.detachView(tab); this.paintUi(); }
     this.save();
     this.event('tab_opened', { tab: tab.id, url, opener });
     return tab;
@@ -212,13 +476,16 @@ class Manager {
   close(id) {
     const t = this.tabs.get(id);
     if (!t) return false;
+    const url = t.sleeping ? t.lastUrl : t.wc.getURL();
+    if (url && url !== 'about:blank' && t.profile !== PRIVATE) { this.closed.push({ url, profile: t.profile }); if (this.closed.length > 25) this.closed.shift(); }
+    const idx = this.order.indexOf(id);
     t.close();
     this.tabs.delete(id);
     this.order = this.order.filter((x) => x !== id);
     if (this.active === id) {
       this.active = null;
-      const next = this.tabs.get(this.order[this.order.length - 1]);
-      if (next) this.showTab(next); else this.open({});
+      const next = this.tabs.get(this.order[Math.min(idx, this.order.length - 1)]);
+      if (next) this.showTab(next); else this.open({ url: 'bilby://newtab' });
     }
     this.save(); this.paintUi();
     return true;
@@ -233,15 +500,19 @@ class Manager {
   }
   tabByWc(wc) { for (const t of this.tabs.values()) if (!t.sleeping && t.wc === wc) return t; return null; }
 
-  changed(tab) { this.save(); if (tab.id === this.active) this.paintUi(); }
+  changed(tab, how) {
+    if (how === 'navigated' && tab.profile !== PRIVATE && !tab.sleeping) this.store.visit(tab.wc.getURL(), tab.wc.getTitle(), tab.favicon);
+    if (how === 'title' && tab.profile !== PRIVATE && !tab.sleeping) this.store.titled(tab.wc.getURL(), tab.wc.getTitle(), tab.favicon);
+    this.save(); this.paintUi();
+  }
 
-  // Open tabs survive restarts and crashes.
+  // Open tabs survive restarts and crashes (private tabs don't).
   save() {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
-      const tabs = this.order.map((id) => this.tabs.get(id)).filter(Boolean).map((t) => ({
-        profile: t.profile, url: t.sleeping ? t.lastUrl : (t.wc.getURL() || t.lastUrl), title: t.lastTitle, active: t.id === this.active }));
-      for (const prof of this.sessionsReady) session.fromPartition(`persist:${prof}`).cookies.flushStore().catch(() => {});
+      for (const prof of this.sessionsReady) if (prof !== PRIVATE) session.fromPartition(partition(prof)).cookies.flushStore().catch(() => {});
+      const tabs = this.order.map((id) => this.tabs.get(id)).filter((t) => t && t.profile !== PRIVATE).map((t) => ({
+        profile: t.profile, url: t.sleeping ? t.lastUrl : (t.wc.getURL() || t.lastUrl), title: t.lastTitle, active: t.id === this.active, byAgent: !!t.byAgent }));
       const f = config.paths.session;
       try { fs.writeFileSync(f + '.tmp', JSON.stringify({ saved: Date.now(), tabs }, null, 1)); fs.renameSync(f + '.tmp', f); } catch (_) { /* disk full */ }
     }, 250);
@@ -254,7 +525,7 @@ class Manager {
     if (!list.length) { this.open({ url: this.settings().startUrl }); return 0; }
     let activeTab = null;
     for (const t of list) {
-      const tab = this.open({ url: t.url, profile: t.profile, background: true, restored: true });
+      const tab = this.open({ url: t.url, profile: t.profile, background: true, restored: true, byAgent: t.byAgent });
       tab.lastTitle = t.title || '';
       if (t.active) activeTab = tab;
     }
@@ -266,13 +537,55 @@ class Manager {
   sleepIdle() {
     const limit = this.settings().sleepAfterMinutes * 60000;
     for (const t of this.tabs.values()) {
-      if (t.id !== this.active && !t.sleeping && Date.now() - t.lastUsed > limit && !t.wc.isCurrentlyAudible()) {
-        t.sleep(); log(`tab ${t.id} is sleeping`);
+      if (t.id !== this.active && !t.sleeping && t.profile !== PRIVATE && Date.now() - t.lastUsed > limit && !t.wc.isCurrentlyAudible()) {
+        t.sleep(); log(`tab ${t.id} is sleeping`); this.paintUi();
       }
     }
   }
+
+  // Right-click menu on pages.
+  contextMenu(tab, p) {
+    const wc = tab.wc;
+    const items = [];
+    const searchName = engine(this.settings().searchEngine).name;
+    if (p.linkURL) {
+      items.push({ label: 'Open link in new tab', click: () => this.uiCommand('openbg', p.linkURL) },
+        { label: 'Open link in private tab', click: () => this.open({ url: p.linkURL, profile: PRIVATE }) },
+        { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) }, { type: 'separator' });
+    }
+    if (p.mediaType === 'image' && p.srcURL) {
+      items.push({ label: 'Open image in new tab', click: () => this.uiCommand('openbg', p.srcURL) },
+        { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
+        { label: 'Save image…', click: () => wc.downloadURL(p.srcURL) }, { type: 'separator' });
+    }
+    if (p.isEditable) {
+      items.push({ role: 'undo', label: 'Undo' }, { type: 'separator' }, { role: 'cut', label: 'Cut' }, { role: 'copy', label: 'Copy' },
+        { role: 'paste', label: 'Paste' }, { role: 'selectAll', label: 'Select all' }, { type: 'separator' });
+    } else if (p.selectionText) {
+      const sel = p.selectionText.trim().slice(0, 60);
+      items.push({ role: 'copy', label: 'Copy' }, { label: `Search ${searchName} for "${sel}${p.selectionText.length > 60 ? '…' : ''}"`, click: () => this.uiCommand('openbg', p.selectionText) }, { type: 'separator' });
+    }
+    if (!p.linkURL && !p.isEditable && !p.selectionText) {
+      items.push({ label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => this.uiCommand('back') },
+        { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => this.uiCommand('forward') },
+        { label: 'Reload', click: () => this.uiCommand('reload') }, { type: 'separator' },
+        { label: this.store.isBookmarked(wc.getURL()) ? 'Remove bookmark' : 'Bookmark this page', click: () => this.uiCommand('bookmark') },
+        { type: 'separator' });
+    }
+    items.push({ label: 'Inspect', click: () => { wc.openDevTools({ mode: 'detach' }); wc.inspectElement(p.x, p.y); } });
+    Menu.buildFromTemplate(items).popup({ window: this.win });
+  }
 }
 
+function partition(profile) { return profile === PRIVATE ? 'bilby-private' : `persist:${profile}`; }
+function hostOf(u) { try { return new URL(u).hostname; } catch (_) { return ''; } }
+function keyName(input) {
+  let k = input.key || '';
+  if (k === ' ') k = 'space';
+  k = k.toLowerCase();
+  return [input.control && 'ctrl', input.alt && 'alt', input.shift && 'shift', k].filter(Boolean).join('+');
+}
+function parseKey(s) { return s.replace(/\+ $/, '+space').toLowerCase(); }
 
 // ---- start -------------------------------------------------------------------------------------
 if (!app.requestSingleInstanceLock()) { log('already running'); app.exit(0); }
@@ -287,10 +600,16 @@ app.whenReady().then(async () => {
   const n = m.restore();
   const api = await startApi(m, { version: VERSION, headless: HEADLESS });
   log(`ready: API on http://${api.host}:${api.port} (token in ${config.paths.token}), ${n} tab(s) restored, ${HEADLESS ? 'headless' : 'window shown'}`);
+  if (process.env.BILBY_BROWSER_DEBUG_SHOT) setTimeout(async () => {   // development: what the toolbar really draws
+    const img = await m.ui.webContents.capturePage(); fs.writeFileSync(process.env.BILBY_BROWSER_DEBUG_SHOT, img.toPNG());
+    log('toolbar bounds ' + JSON.stringify(m.ui.getBounds()) + ' height ' + m.chromeHeight);
+  }, 3500);
   setInterval(() => m.sleepIdle(), 60000);
   setTimeout(() => m.blocker.update().then((r) => r.updated && log(`filter lists updated: ${r.updated}`)).catch(() => {}), 20000);
   setInterval(() => m.blocker.update().catch(() => {}), 6 * 3600 * 1000);
-  app.on('second-instance', () => { if (m.win && !HEADLESS) { m.win.show(); m.win.focus(); } });
+  // Links opened from other apps (if Bilby Browser is the default browser) open in a tab; that's Wyatt taking over.
+  const openLinks = (args) => { const urls = args.filter((a) => /^https?:\/\//i.test(a)); for (const u of urls) { m.setControl('human'); m.open({ url: u }); } return urls.length; };
+  openLinks(argv);
+  app.on('second-instance', (_e, args) => { openLinks(args.slice(1)); if (m.win && !HEADLESS) { m.win.show(); m.win.focus(); } });
 });
 app.on('window-all-closed', () => app.quit());
-

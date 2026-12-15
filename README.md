@@ -1,14 +1,42 @@
-# Bilby Browser 0.1.0
+# Bilby Browser 0.2.0
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
 Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). API: [docs/API.md](docs/API.md).
 
+## What it looks like
+
+A dark, Brave-style browser with Bilby's own touches:
+* **Tabs** with site icons, close buttons, a + for new tabs, and a dot on tabs Muse opened.
+* **Address bar** with suggestions from your history and bookmarks, a padlock (or a warning on http), a star
+  to bookmark, and the **Bilby Shields** button: blocked count, per-site on/off, what got blocked.
+* **Bilby's face and "Bilby is driving"** at the top right. Take over / Hand back is right next to it. Using
+  the toolbar (typing an address, switching tabs, new tab) takes over automatically.
+* **New tab page:** Bilby, the clock, private search, your Google Workspace apps, most-visited sites, and
+  lifetime stats (ads and trackers blocked, data and time saved).
+* **Menu:** new tab, private tab, history, bookmarks, downloads, bookmarks bar, find, zoom, settings.
+  Right-click menus, and the usual shortcuts (Ctrl+T/W/Shift+T/L/Tab/1-9/R/D/H/J/F, Ctrl +/-/0, F12).
+  **Ctrl+Shift+Space** takes over or hands back.
+* **Settings** (`bilby://settings`): search engine (DuckDuckGo, Brave Search, Startpage, Google), Workspace
+  account and notifications, Shields (ads and trackers, ad spaces, tracking links, cross-site cookies,
+  fingerprint protection, filter lists, sites with Shields down), Muse approvals, and clearing data.
+  Bilby's own pages are off-limits to Muse.
+
+## Google Workspace
+
+* Google sign-in works: the browser presents itself as the Chrome it's built on.
+* Gmail, Calendar, Drive, Docs, Sheets and Meet are on the bookmarks bar and the new tab page, and open
+  in the account set in Settings (wyatt@winters-company.com).
+* Meet gets the camera and mic after your OK. Screen sharing uses KDE's own screen picker.
+* Gmail, Calendar, Chat and Meet can show desktop notifications; no other site can.
+* Sign in once in a normal tab; Muse uses the same sign-in. **Send** in Gmail, **Share** in Drive, Reply,
+  Post and Ctrl+Enter all ask you first.
+
 ## Install on the Dell (Kubuntu 26.04)
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.1.0_amd64.deb
+sudo apt install ./bilby-browser_0.2.0_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 
@@ -57,8 +85,8 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8790/v1/page.snapshot
 ## Test
 
 ```bash
-python3 test/e2e.py           # local test sites (TEST FIXTURE), own headless browser: 37 checks
-python3 test/e2e.py --live    # real sites, against the running browser
+python3 test/e2e.py           # local test sites (TEST FIXTURE), own headless browser: 39 checks
+python3 /opt/bilby-browser/resources/app/test/e2e.py --live    # on the Dell: real sites, against the running browser
 ```
 
 `--live` drives a news site (checks ads were blocked), the-internet.herokuapp.com sign-in (after

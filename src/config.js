@@ -42,12 +42,15 @@ const DEFAULTS = {
   port: 8790,
   where: 'desk',          // launcher: 'desk' (Muse's desk if on, else hidden) | 'hidden' | 'screen'
   defaultProfile: 'muse',
-  startUrl: 'about:blank',
+  startUrl: 'bilby://newtab',
+  searchEngine: 'duckduckgo',
+  showBookmarks: true,
   sleepAfterMinutes: 10,
   humanInput: false,
   approvals: {           // "ask" | "allow" | "deny"
     money: 'ask',
     destructive: 'ask',
+    send: 'ask',
     downloads: 'ask',
     permissions: 'ask',
     vault: 'ask',
@@ -63,6 +66,10 @@ const DEFAULTS = {
     cosmetic: true,
   },
   fingerprint: { normalize: true },
+  workspace: {           // Google Workspace
+    account: 'wyatt@winters-company.com',   // which Google account the shortcuts open
+    notifications: true,  // Gmail, Calendar, Chat and Meet may show desktop notifications
+  },
 };
 
 function mkdirs() {

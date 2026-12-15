@@ -17,6 +17,7 @@
     '[contenteditable=true], [tabindex]:not([tabindex="-1"]), [onclick]';
   const MONEY = /\b(pay|pay now|buy|buy now|purchase|place (your )?order|check ?out|subscribe|donate|send money|transfer|book now|complete (order|purchase|payment)|confirm (payment|order|purchase)|start (trial|subscription)|upgrade)\b/i;
   const DESTRUCTIVE = /(permanently|delete (my |your |this )?(account|everything|all)|close (my |your )?account|cancel (my |your )?(subscription|account|membership)|erase all|remove account|empty trash)/i;
+  const SEND = /^(send|send now|send email|send message|send invite|send invitation|send reply|reply|reply all|forward|post|publish|share|share with|tweet|submit for review|invite)\b/i;
   const OTP_WORDS = /(one[- ]?time|otp|verification|verify code|security code|2fa|two[- ]?factor|passcode|auth(entication)? code|sms code|confirmation code|6-digit|enter (the )?code)/i;
   const CARD = /(card.?number|cardnumber|cc-?num|credit.?card|cvv|cvc|csc|security.?code|expir|exp-?date)/i;
   const CHALLENGE = /(recaptcha|hcaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha|captcha-delivery|geo\.captcha)/i;
@@ -238,6 +239,7 @@
     return {
       money: MONEY.test(words) || (isSubmit && form && paymentFields(form)),
       destructive: DESTRUCTIVE.test(words),
+      send: SEND.test(clean(nameOf(el), 60)) || /^send\b/i.test(clean(el.getAttribute('data-tooltip') || '', 40)),
       text: clean(words, 80),
       host: location.hostname,
     };

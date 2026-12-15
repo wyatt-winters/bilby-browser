@@ -43,7 +43,7 @@ Wyatt's OK.
 **Error codes:** `stale_ref`, `not_visible`, `covered` (with what covers it), `disabled`, `dialog_open`,
 `not_approved`, `use_vault`, `wrong_site`, `no_such_credential`, `not_a_password_field`, `no_such_option`,
 `no_dialog`, `no_history`, `navigation_failed`, `timeout`, `page_error`, `page_unavailable`,
-`path_not_allowed`, `bad_key`, `paused`, `unknown_method`, `no_such_tab`, `bad_params`.
+`path_not_allowed`, `internal_page` (Bilby's own pages are Wyatt's only), `bad_key`, `paused`, `unknown_method`, `no_such_tab`, `bad_params`.
 
 ## Browser and tabs
 
@@ -63,7 +63,7 @@ Profiles are separate cookie jars on disk (`persist:<profile>`), so two accounts
 
 | Method | Params | Notes |
 |---|---|---|
-| `page.navigate` | `url, wait?: "load"(default)\|"networkidle", timeout?` | Words without a dot become a DuckDuckGo search. Tracking parameters are removed. |
+| `page.navigate` | `url, wait?: "load"(default)\|"networkidle", timeout?` | Words without a dot become a search (the search engine setting). Tracking parameters are removed. `bilby://` pages are refused. |
 | `page.back` / `page.forward` / `page.reload` | – | settles: load, then network quiet |
 | `page.waitIdle` R | `quietMs?=500, timeout?=15000` | `idle, inflight`. Ignores WebSockets, EventSource, beacons, requests open > 5 s |
 | `page.waitFor` R | `text? \| selector? \| ref?, state?: "visible"\|"hidden", timeout?=10000` | `found`, or `ok:false, error.code:"timeout"` |
@@ -87,9 +87,9 @@ Refs (`e12`) stay valid for the life of the document. Password values are never 
 
 | Method | Params | Notes |
 |---|---|---|
-| `act.click` | `ref` or `x, y`; `button?, double?, force?, human?` | Trusted mouse events. Asks Wyatt for money / destructive buttons. |
+| `act.click` | `ref` or `x, y`; `button?, double?, force?, human?` | Trusted mouse events. Asks Wyatt for money, destructive and send/share buttons (Gmail Send, Drive Share, Reply, Post). |
 | `act.type` | `text, ref?, clear?=true, submit?, human?` | Refuses password fields (`use_vault`). `submit` = Enter, with the same money check on the form. |
-| `act.press` | `keys` ("Enter", "ctrl+a", "shift+Tab", "PageDown", "F5"…), `repeat?` | Enter in a payment form asks first. |
+| `act.press` | `keys` ("Enter", "ctrl+a", "shift+Tab", "PageDown", "F5"…), `repeat?` | Enter in a payment form, and Ctrl+Enter (send), ask first. |
 | `act.select` | `ref, values` (text or value, string or array) | |
 | `act.check` | `ref, checked?=true` | Returns `unchanged: true` if it already was. |
 | `act.scroll` | `dy?=600, dx?` or `ref` | |
@@ -128,10 +128,12 @@ through the Secret Service.
 
 ```json
 { "port": 8790, "where": "desk", "defaultProfile": "muse", "sleepAfterMinutes": 10, "humanInput": false,
-  "approvals": { "money": "ask", "destructive": "ask", "downloads": "ask", "permissions": "ask", "vault": "ask", "evalMainWorld": "ask" },
+  "approvals": { "money": "ask", "destructive": "ask", "send": "ask", "downloads": "ask", "permissions": "ask", "vault": "ask", "evalMainWorld": "ask" },
   "blocking": { "enabled": true, "autoUpdate": true, "customLists": [], "allowlist": [],
                 "thirdPartyCookies": "block-trackers", "stripTrackingParams": true, "cosmetic": true },
-  "fingerprint": { "normalize": true } }
+  "fingerprint": { "normalize": true },
+  "searchEngine": "duckduckgo", "showBookmarks": true,
+  "workspace": { "account": "wyatt@winters-company.com", "notifications": true } }
 ```
 
 Each approval can be `ask`, `allow` or `deny`. Muse's own shell is blocked from this file and the token.

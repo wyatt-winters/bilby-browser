@@ -1,0 +1,21 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Bookmarks</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src bilby: 'unsafe-inline'; script-src 'unsafe-inline'; img-src bilby: * data:"><link rel="stylesheet" href="bilby://assets/pages.css"></head><body><div class="wrap">
+<h1><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>Bookmarks</h1>
+<div id="list"></div></div>
+<script>const P = window.bilbyPage; const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+async function load() {
+  const rows = await P.ask('bookmarks.list');
+  document.getElementById('list').innerHTML = rows.length ? '<div class="card">' + rows.map((r) =>
+    '<div class="item">' + (r.icon ? '<img class="fav" onerror="this.style.visibility=\'hidden\'" src="' + esc(r.icon) + '">' : '<span class="fav"></span>') +
+    '<div class="grow"><a class="t" style="display:block;color:var(--text)" href="' + esc(r.url) + '">' + esc(r.title) + '</a><div class="sub t">' + esc(r.url) + '</div></div>' +
+    '<button class="icon-btn" data-r="' + esc(r.url) + '" title="Rename"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>' +
+    '<button class="icon-btn" data-d="' + esc(r.url) + '" title="Remove"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>').join('') + '</div>'
+    : '<div class="card empty">No bookmarks yet. Press the star in the address bar (or Ctrl+D) to add one.</div>';
+  for (const b of document.querySelectorAll('[data-d]')) b.onclick = async () => { await P.ask('bookmarks.remove', b.dataset.d); load(); };
+  for (const b of document.querySelectorAll('[data-r]')) b.onclick = () => {
+    const a = b.parentElement.querySelector('a.t'); a.contentEditable = 'true'; a.focus(); document.execCommand('selectAll');
+    a.onclick = (e) => e.preventDefault();
+    const done = async () => { a.contentEditable = 'false'; await P.ask('bookmarks.rename', { url: b.dataset.r, title: a.textContent.trim() || b.dataset.r }); load(); };
+    a.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } }; a.onblur = done; };
+}
+load();
+</script></body></html>

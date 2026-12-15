@@ -1,0 +1,7 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>About Bilby Browser</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src bilby: 'unsafe-inline'; script-src 'unsafe-inline'; img-src bilby: * data:"><link rel="stylesheet" href="bilby://assets/pages.css"></head><body><div class="wrap">
+<h1><img src="bilby://assets/bilby-96.png" style="width:48px;height:48px">Bilby Browser</h1>
+<div class="card" id="v"></div>
+<p class="sub" style="margin-top:20px">Built for Muse, with a window for you. No telemetry, no sync, no extensions. The only traffic it starts on its own is the weekly filter-list refresh.</p>
+</div><script>const P = window.bilbyPage; const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+P.ask('about').then((a) => { document.getElementById('v').innerHTML = Object.entries(a).map(([k, v]) => '<div class="item"><span class="grow sub">' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join(''); });
+</script></body></html>

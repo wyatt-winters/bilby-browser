@@ -1,0 +1,93 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Settings</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src bilby: 'unsafe-inline'; script-src 'unsafe-inline'; img-src bilby: * data:"><link rel="stylesheet" href="bilby://assets/pages.css">
+<style>
+.layout{display:grid;grid-template-columns:200px 1fr;gap:34px;max-width:1040px;margin:0 auto;padding:40px 28px 80px}
+nav{position:sticky;top:40px;align-self:start;display:flex;flex-direction:column;gap:2px}
+nav a{padding:9px 14px;border-radius:10px;color:var(--muted)} nav a:hover{background:var(--surface);color:var(--text);text-decoration:none}
+nav a.on{background:var(--surface);color:var(--text)}
+section{scroll-margin-top:30px;margin-bottom:34px} section h2:first-child{margin-top:0}
+.set{display:flex;align-items:center;gap:16px;padding:15px 18px;border-top:1px solid var(--line)} .set:first-child{border-top:0}
+.set .grow{flex:1} .set .sub{margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px 16px}
+.chip{display:flex;align-items:center;gap:6px;height:30px;padding:0 6px 0 12px;border-radius:15px;background:var(--raise);font-size:13px}
+.chip button{border:0;background:none;color:var(--muted);cursor:pointer;width:20px;height:20px;border-radius:10px} .chip button:hover{background:var(--hover);color:var(--text)}
+.note{padding:12px 18px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line)}
+.saved{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;background:var(--raise);border:1px solid var(--line2);padding:10px 18px;border-radius:12px;transition:all .25s}
+.saved.show{opacity:1;transform:translateX(-50%)}
+</style></head><body>
+<div class="layout">
+<nav id="nav"><a href="#general" class="on">General</a><a href="#shields">Shields</a><a href="#muse">Muse &amp; approvals</a><a href="#privacy">Privacy</a><a href="#about">About</a></nav>
+<div>
+<h1><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</h1>
+<section id="general"><h2>General</h2><div class="card">
+  <div class="set"><div class="grow">Search engine<div class="sub">Used for the address bar and the new tab page</div></div><select id="engine"></select></div>
+  <div class="set"><div class="grow">Show bookmarks bar</div><button class="toggle" data-k="showBookmarks"></button></div>
+  <div class="set"><div class="grow">Where the window opens<div class="sub">When it starts on its own (Bilby's service)</div></div>
+    <div class="seg" data-seg="where"><button data-v="desk">Muse's desk</button><button data-v="hidden">Hidden</button><button data-v="screen">My screen</button></div></div>
+</div>
+<h2>Google Workspace</h2><div class="card">
+  <div class="set"><div class="grow">Account for Workspace shortcuts<div class="sub">Gmail, Calendar, Drive, Docs, Sheets and Meet open in this account</div></div>
+    <input type="text" id="wsAcct" placeholder="you@yourcompany.com" style="width:260px"></div>
+  <div class="set"><div class="grow">Gmail, Calendar, Chat and Meet notifications<div class="sub">Other sites can't send notifications</div></div><button class="toggle" data-k="workspace.notifications"></button></div>
+  <div class="note">Sign in to Google once in a normal tab; Muse uses the same sign-in. Muse pressing Send in Gmail or sharing a Drive file asks you first.</div>
+</div></section>
+<section id="shields"><h2>Bilby Shields</h2><div class="card">
+  <div class="set"><div class="grow">Block ads and trackers<div class="sub">EasyList, EasyPrivacy and uBlock lists, on the network</div></div><button class="toggle" data-k="blocking.enabled"></button></div>
+  <div class="set"><div class="grow">Hide empty ad spaces</div><button class="toggle" data-k="blocking.cosmetic"></button></div>
+  <div class="set"><div class="grow">Clean tracking links<div class="sub">Removes utm_, fbclid, gclid and similar from addresses</div></div><button class="toggle" data-k="blocking.stripTrackingParams"></button></div>
+  <div class="set"><div class="grow">Cross-site cookies</div><div class="seg" data-seg="blocking.thirdPartyCookies"><button data-v="block-trackers">Block trackers</button><button data-v="block-all">Block all</button><button data-v="allow">Allow</button></div></div>
+  <div class="set"><div class="grow">Fingerprint protection<div class="sub">Common screen, CPU and graphics values; tiny daily canvas noise</div></div><button class="toggle" data-k="fingerprint.normalize"></button></div>
+  <div class="set"><div class="grow">Update filter lists weekly</div><button class="btn" id="updateNow">Update now</button><button class="toggle" data-k="blocking.autoUpdate"></button></div>
+  <div class="note">Shields are off on these sites:</div><div class="chips" id="allow"></div>
+  <div class="note" style="display:flex;gap:10px;align-items:center"><span class="grow">Extra filter lists</span></div><div class="chips" id="lists"></div>
+  <div class="set"><input type="url" id="newList" placeholder="https://… (adblock-format list)" style="flex:1"><button class="btn" id="addList">Add list</button></div>
+</div></section>
+<section id="muse"><h2>Muse &amp; approvals</h2><div class="card">
+  <div class="note" style="border-top:0">What Bilby needs your OK for. "Ask" shows Allow / Deny in the browser; Muse can never answer it or change these.</div>
+  <div id="appr"></div>
+  <div class="set"><div class="grow">Human-like typing and mouse<div class="sub">Slower, more natural input for sites that check</div></div><button class="toggle" data-k="humanInput"></button></div>
+</div></section>
+<section id="privacy"><h2>Privacy</h2><div class="card">
+  <div class="set"><div class="grow">Clear history</div><button class="btn" data-clear="history">Clear</button></div>
+  <div class="set"><div class="grow">Sign out everywhere (cookies and site data)<div class="sub">Every profile: Muse will need to sign in again</div></div><button class="btn danger" data-clear="cookies">Clear</button></div>
+  <div class="set"><div class="grow">Cache</div><button class="btn" data-clear="cache">Clear</button></div>
+</div></section>
+<section id="about"><h2>About</h2><div class="card" id="aboutCard"></div></section>
+</div></div>
+<div class="saved" id="saved">Saved</div>
+<script>
+const P = window.bilbyPage; const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const KINDS = { money: ['Spending money', 'Pay, buy, place order, subscribe…'], destructive: ['Deleting things', 'Delete or close an account, cancel a subscription'],
+  downloads: ['Downloads', 'Saving files to ~/BilbyBrowser/Downloads'], permissions: ['Site permissions', 'Camera, microphone, location, clipboard'],
+  vault: ['Signing in', 'Filling a saved password from your wallet'], send: ['Sending or sharing as you', 'Send in Gmail, share in Drive, post, reply'], evalMainWorld: ['Running code in pages', 'Scripts inside the page itself'] };
+let S;
+const get = (k) => k.split('.').reduce((o, p) => o && o[p], S.settings);
+const flash = () => { const s = document.getElementById('saved'); s.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => s.classList.remove('show'), 1200); };
+async function set(k, v) { S = await P.ask('settings.set', { key: k, value: v }); paint(); flash(); }
+function paint() {
+  for (const t of document.querySelectorAll('.toggle[data-k]')) { t.classList.toggle('on', !!get(t.dataset.k)); t.onclick = () => set(t.dataset.k, !get(t.dataset.k)); }
+  for (const g of document.querySelectorAll('[data-seg]')) for (const b of g.querySelectorAll('button')) {
+    b.classList.toggle('on', get(g.dataset.seg) === b.dataset.v); b.onclick = () => set(g.dataset.seg, b.dataset.v); }
+  const a = document.getElementById('wsAcct');
+  if (document.activeElement !== a) a.value = S.settings.workspace.account || '';
+  a.onchange = () => set('workspace.account', a.value.trim()).catch(() => { a.style.borderColor = 'var(--red)'; });
+  const e = document.getElementById('engine');
+  e.innerHTML = S.engines.map((x) => '<option value="' + x.id + '"' + (x.id === S.settings.searchEngine ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('');
+  e.onchange = () => set('searchEngine', e.value);
+  document.getElementById('appr').innerHTML = Object.entries(KINDS).map(([k, [t, d]]) => '<div class="set"><div class="grow">' + t + '<div class="sub">' + d + '</div></div>' +
+    '<div class="seg" data-seg="approvals.' + k + '"><button data-v="ask">Ask</button><button data-v="allow">Allow</button><button data-v="deny">Deny</button></div></div>').join('');
+  for (const g of document.querySelectorAll('#appr [data-seg]')) for (const b of g.querySelectorAll('button')) {
+    b.classList.toggle('on', get(g.dataset.seg) === b.dataset.v); b.onclick = () => set(g.dataset.seg, b.dataset.v); }
+  const chips = (id, arr, key, empty) => { const el = document.getElementById(id);
+    el.innerHTML = arr.length ? arr.map((h) => '<span class="chip">' + esc(h) + '<button data-rm="' + esc(h) + '">×</button></span>').join('') : '<span class="sub">' + empty + '</span>';
+    for (const b of el.querySelectorAll('[data-rm]')) b.onclick = () => set(key, arr.filter((x) => x !== b.dataset.rm)); };
+  chips('allow', S.settings.blocking.allowlist || [], 'blocking.allowlist', 'None');
+  chips('lists', S.settings.blocking.customLists || [], 'blocking.customLists', 'None');
+}
+document.getElementById('addList').onclick = () => { const u = document.getElementById('newList').value.trim(); if (/^https:\/\//.test(u)) { set('blocking.customLists', [...(S.settings.blocking.customLists || []), u]); document.getElementById('newList').value = ''; } };
+document.getElementById('updateNow').onclick = async (e) => { e.target.textContent = 'Updating…'; const r = await P.ask('lists.update'); e.target.textContent = r.updated ? 'Updated ' + r.updated : r.failed && r.failed.length ? 'Failed' : 'Up to date'; };
+for (const b of document.querySelectorAll('[data-clear]')) b.onclick = async () => { b.textContent = 'Clearing…'; await P.ask('clear', b.dataset.clear); b.textContent = 'Cleared'; };
+const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) for (const a of document.querySelectorAll('nav a')) a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id); }, { rootMargin: '-40% 0px -55% 0px' });
+for (const s of document.querySelectorAll('section')) io.observe(s);
+(async () => { S = await P.ask('settings.get'); paint(); if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+  const a = await P.ask('about'); document.getElementById('aboutCard').innerHTML = Object.entries(a).map(([k, v]) => '<div class="set"><span class="grow sub">' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join(''); })();
+</script></body></html>

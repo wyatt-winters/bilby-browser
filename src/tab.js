@@ -2,7 +2,7 @@
 // One tab = one WebContentsView with the Chrome DevTools Protocol attached.
 const fs = require('fs');
 const path = require('path');
-const { WebContentsView } = require('electron');
+const { WebContentsView, dialog } = require('electron');
 
 const AGENT_SRC = fs.readFileSync(require.resolve('@mozilla/readability/Readability.js'), 'utf8')
   .replace(/if \(typeof module === "object"\)[\s\S]*$/, '') + '\n' + fs.readFileSync(path.join(__dirname, 'page/agent.js'), 'utf8');
@@ -18,8 +18,10 @@ class PageError extends Error {
 }
 
 class Tab {
-  constructor(manager, { id, profile, url, restored }) {
+  constructor(manager, { id, profile, url, restored, partition }) {
     this.m = manager;
+    this.partition = partition || `persist:${profile}`;
+    this.favicon = null;
     this.id = id;
     this.profile = profile;
     this.restoredFrom = restored ? url : null;
@@ -43,7 +45,7 @@ class Tab {
 
   create(url) {
     this.view = new WebContentsView({
-      webPreferences: { partition: `persist:${this.profile}`, contextIsolation: true, sandbox: true, nodeIntegration: false,
+      webPreferences: { partition: this.partition, preload: path.join(__dirname, 'pages/preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false,
         spellcheck: false, backgroundThrottling: false, safeDialogs: true },
     });
     const wc = this.wc;
@@ -55,17 +57,22 @@ class Tab {
         this.ctxId = null; this.passkey = null; this.fileChooser = null;
       }
     });
-    wc.on('did-navigate', (_e, u) => { this.lastUrl = u; this.m.changed(this); });
-    wc.on('did-navigate-in-page', (_e, u, isMain) => { if (isMain) { this.lastUrl = u; this.m.changed(this); } });
-    wc.on('page-title-updated', (_e, t) => { this.lastTitle = t; this.m.changed(this); });
+    wc.on('did-navigate', (_e, u) => { this.lastUrl = u; this.favicon = null; this.challenge = false; this.m.changed(this, 'navigated'); });
+    wc.on('did-navigate-in-page', (_e, u, isMain) => { if (isMain) { this.lastUrl = u; this.m.changed(this, 'navigated'); } });
+    wc.on('page-title-updated', (_e, t) => { this.lastTitle = t; this.m.changed(this, 'title'); });
+    wc.on('page-favicon-updated', (_e, icons) => { this.favicon = icons && icons[0] || null; this.m.changed(this, 'title'); });
+    wc.on('did-start-loading', () => this.m.paintUi());
+    wc.on('did-stop-loading', () => this.m.paintUi());
+    wc.on('found-in-page', (_e, r) => { this.m.find = { matches: r.matches, active: r.activeMatchOrdinal }; this.m.paintUi(); });
+    wc.on('context-menu', (_e, p) => { if (this.m.control === 'human' || !this.agentInput) this.m.contextMenu(this, p); });
     wc.on('dom-ready', () => this.cosmetics().catch(() => {}));
     wc.on('render-process-gone', (_e, d) => {
       if (d.reason === 'clean-exit') return;
       this.recovered = `the page crashed (${d.reason}) and was reloaded`;
       setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 300);
     });
-    wc.on('before-input-event', (_e, input) => {      // Ctrl+Shift+T in the page area = take over / hand back
-      if (input.type === 'keyDown' && input.control && input.shift && input.key.toLowerCase() === 't') this.m.toggleControl();
+    wc.on('before-input-event', (e, input) => {      // browser shortcuts from Wyatt's keyboard (never from Muse's input)
+      if (input.type === 'keyDown' && !this.agentInput && (input.control || input.alt || /^F\d+$/.test(input.key)) && this.m.shortcut(input)) e.preventDefault();
     });
     this.attachDebugger();
     wc.loadURL(url || 'about:blank').catch(() => {});   // always load something: no renderer = CDP calls wait forever
@@ -85,6 +92,7 @@ class Tab {
       await this.cdp('Network.enable', { maxPostDataSize: 0 });
       await this.cdp('Log.enable').catch(() => {});
       await this.cdp('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {});
+      await this.cdp('Emulation.setUserAgentOverride', { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
       await this.cdp('Page.addScriptToEvaluateOnNewDocument', { source: stealth, runImmediately: true });
       await this.cdp('Page.addScriptToEvaluateOnNewDocument', { source: AGENT_SRC, worldName: WORLD, runImmediately: true });
       const tree = await this.cdp('Page.getFrameTree');
@@ -96,6 +104,10 @@ class Tab {
 
   // Input events don't finish while an alert/confirm is open, so stop waiting as soon as one opens.
   input(method, params) {
+    if (this.internal()) return Promise.reject(new PageError('internal_page', 'this is one of Bilby Browser\'s own pages: open a website instead'));
+    this.agentInput = true;
+    clearTimeout(this.agentInputTimer);
+    this.agentInputTimer = setTimeout(() => { this.agentInput = false; }, 400);
     const sent = this.cdp(method, params);
     sent.catch(() => {});
     return Promise.race([sent, new Promise((resolve) => {
@@ -116,6 +128,7 @@ class Tab {
       case 'Page.javascriptDialogOpening': {
         const dlg = { type: p.type, message: String(p.message || '').slice(0, 500), defaultPrompt: p.defaultPrompt || '' };
         this.dialogsSeen.push({ ...dlg });
+        if (this.m.control === 'human' || /^bilby:/.test(this.wc.getURL())) { this.humanDialog(dlg); break; }
         if (p.type === 'alert') { this.cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); }
         else { this.dialog = dlg; this.m.event('dialog', { tab: this.id, ...dlg }); this.m.changed(this); }
         break;
@@ -155,6 +168,20 @@ class Tab {
     }
   }
 
+  async humanDialog(dlg) {
+    let accept = true;
+    if (dlg.type !== 'alert' && this.m.win) {
+      const r = await dialog.showMessageBox(this.m.win, { type: 'question', message: dlg.message || 'Leave this page?',
+        buttons: dlg.type === 'beforeunload' ? ['Stay', 'Leave'] : ['Cancel', 'OK'], defaultId: 1, cancelId: 0, noLink: true });
+      accept = r.response === 1;
+    } else if (this.m.win) {
+      await dialog.showMessageBox(this.m.win, { type: 'info', message: dlg.message, buttons: ['OK'] });
+    }
+    this.cdp('Page.handleJavaScriptDialog', { accept, promptText: dlg.defaultPrompt || '' }).catch(() => {});
+  }
+
+  internal() { return !this.sleeping && /^bilby:/i.test(this.wc.getURL()); }
+
   pushConsole(e) { this.consoleLog.push(e); if (this.consoleLog.length > 300) this.consoleLog.shift(); }
   pushNet(e) { this.netLog.push(e); if (this.netLog.length > 400) this.netLog.shift(); }
 
@@ -170,6 +197,7 @@ class Tab {
   }
 
   async page(expr, { byValue = true, timeout = 15000 } = {}) {
+    if (this.internal()) throw new PageError('internal_page', 'this is one of Bilby Browser\'s own pages (history, settings…): open a website instead');
     if (this.dialog) throw new PageError('dialog_open', `A ${this.dialog.type} dialog is open: "${this.dialog.message}". Answer it with page.dialog.`);
     for (let attempt = 0; attempt < 3; attempt++) {
       try {

@@ -71,6 +71,7 @@ function startApi(m, { version, headless }) {
         restoredFrom: t.restoredFrom || null,
       };
       t.recovered = false; t.restoredFrom = null;
+      if (t.challenge !== !!(st && st.challenge)) { t.challenge = !!(st && st.challenge); m.paintUi(); }
       if (st && st.challenge) {
         env.state.hint = 'This page shows a CAPTCHA or bot check. Ask Wyatt to take over and solve it, then wait for control to come back.';
       }
@@ -106,7 +107,7 @@ function startApi(m, { version, headless }) {
   async function guard(t, ref, kindHint) {
     const c = await t.page(`__bilby.classify(${JSON.stringify(ref)})`);
     if (c.error) throw new PageError(c.error, c.error === 'stale_ref' ? `${ref} is gone (the page changed): take a new snapshot` : c.error);
-    for (const kind of ['money', 'destructive']) {
+    for (const kind of ['money', 'destructive', 'send']) {
       if (c[kind] || kindHint === kind) {
         const r = await m.approvals.ask(kind, c.host, `"${c.text}" on ${c.host}`);
         if (!r.allowed) throw new PageError('not_approved', `Wyatt didn't approve "${c.text}" (${r.how})`, { approval: { kind, ...r } });
@@ -152,7 +153,8 @@ function startApi(m, { version, headless }) {
       tab: t.id, profile: t.profile, url: t.sleeping ? t.lastUrl : (t.wc.getURL() || t.lastUrl), title: t.sleeping ? t.lastTitle : t.wc.getTitle(),
       active: t.id === m.active, sleeping: t.sleeping, loading: !t.sleeping && t.wc.isLoading(), opener: t.opener })) }),
     'tabs.open': async (p) => {
-      const t = m.open({ url: p.url || 'about:blank', profile: p.profile, background: !!p.background });
+      if (/^bilby:/i.test(p.url || '')) throw new ApiError('internal_page', 'Bilby Browser\'s own pages are for Wyatt only');
+      const t = m.open({ url: p.url || 'about:blank', profile: p.profile, background: !!p.background, byAgent: true });
       await t.ready;
       if (p.url && p.wait !== 'none') { await t.waitLoad(p.timeout || 30000); if (p.wait === 'networkidle') await t.waitIdle({ timeout: p.timeout || 15000 }); }
       return envelope(t, null);
@@ -166,10 +168,12 @@ function startApi(m, { version, headless }) {
     'page.navigate': async (p) => {
       const t = tabFor(p);
       if (!p.url) throw new ApiError('bad_params', 'url is required');
+      if (/^bilby:/i.test(p.url)) throw new ApiError('internal_page', 'Bilby Browser\'s own pages are for Wyatt only');
       const b = await before(t);
       let error = null;
       t.navCount = (t.navCount || 0) + 1;
-      try { await t.wc.loadURL(normalizeUrl(p.url)); } catch (e) { error = e.code || e.message; }
+      t.byAgent = true;
+      try { await t.wc.loadURL(normalizeUrl(p.url, m.settings().searchEngine)); } catch (e) { error = e.code || e.message; }
       if (p.wait === 'networkidle') await t.waitIdle({ timeout: p.timeout || 15000 });
       const env = await envelope(t, b);
       if (error && !/ERR_ABORTED/.test(error)) { env.ok = false; env.error = { code: 'navigation_failed', message: error }; }
@@ -197,6 +201,7 @@ function startApi(m, { version, headless }) {
 
     'page.screenshot': async (p) => {
       const t = tabFor(p);
+      if (t.internal()) throw new PageError('internal_page', 'Bilby Browser\'s own pages are for Wyatt only');
       const format = p.format === 'jpeg' ? 'jpeg' : 'png';
       let labels = null;
       if (p.labels) labels = await t.page('__bilby.labels(true)');
@@ -270,7 +275,8 @@ function startApi(m, { version, headless }) {
       const t = tabFor(p);
       if (!p.keys) throw new ApiError('bad_params', 'keys is required, e.g. "Enter" or "ctrl+a"');
       let extra = {};
-      if (/^enter$/i.test(p.keys)) {
+      if (/^(ctrl|meta)\+enter$/i.test(p.keys)) extra = await guardKind(t, 'send', `${p.keys} (sends in Gmail, Chat and most editors)`);
+      else if (/^enter$/i.test(p.keys)) {
         const ref = await t.page('__bilby.activeRef()');
         if (ref) {
           const f = await t.page(`__bilby.formOf(${JSON.stringify(ref)})`);
