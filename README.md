@@ -1,4 +1,4 @@
-# Bilby Browser 0.4.3
+# Bilby Browser 0.4.4
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
@@ -55,6 +55,13 @@ A dark, Brave-style browser with Bilby's own touches:
   the button (0.4.3; before that they were separate windows KDE could close or hide). Click outside or press Esc to
   close one. Extension right-click
   items show in the page menu. They update by themselves.
+* Extensions that open in Chrome's **side panel** (Claude, and others) open in a panel docked on the right of the
+  page (0.4.4); click their button again, or Menu → Close side panel, to close it. Their pages get
+  `chrome.sidePanel`. Background workers may still lack it, so an extension that relies on Chrome-only APIs
+  (side panel from its worker, tab groups, the debugger) can be limited here.
+* **Site permissions** in your copy (camera, microphone, location, notifications, screen sharing) are asked
+  Chrome-style in a bubble under the address bar: Allow while visiting the site / Allow this time / Never
+  allow. Click the icon left of the address to see or reset a site's permissions.
 * Manifest V3 extensions only (the same as Chrome now). They don't run in private tabs.
 * Your copy runs through XWayland so pop-ups can sit under their buttons; Wayland can't place them.
 
@@ -73,7 +80,7 @@ A dark, Brave-style browser with Bilby's own touches:
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.4.3_amd64.deb
+sudo apt install ./bilby-browser_0.4.4_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 

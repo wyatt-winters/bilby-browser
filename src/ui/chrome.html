@@ -128,6 +128,22 @@ body.overlay #scrim{display:block}
 #dlPanel{width:360px;max-height:420px;overflow:auto}
 .prog{height:3px;border-radius:2px;background:var(--line2);margin-top:6px;overflow:hidden}.prog i{display:block;height:100%;background:var(--teal)}
 #menuPanel{width:270px;padding:6px 0}
+/* site permissions */
+#permPanel,#sitePanel{width:340px}
+.perm-q{padding:16px 16px 6px;font-size:13.5px;line-height:1.45}
+.perm-q b{font-weight:650}
+.perm-what{display:flex;flex-direction:column;gap:6px;padding:4px 16px 12px;color:var(--muted)}
+.perm-what span{display:flex;align-items:center;gap:8px}
+.perm-btns{display:flex;flex-direction:column;gap:8px;padding:4px 16px 16px}
+.perm-btns button{height:34px;border-radius:17px;background:var(--surface);border:1px solid var(--line2);font-weight:600}
+.perm-btns button:hover{background:var(--hover)}
+.perm-btns button.pri{background:var(--teal);color:#04223a;border-color:transparent}
+#lock{cursor:pointer;border-radius:8px;width:24px;height:24px} #lock:hover{background:var(--hover)}
+.sp-row{display:flex;align-items:center;gap:10px;padding:8px 16px}
+.sp-row .grow{flex:1}
+.sp-row .val{font-size:12px;padding:2px 8px;border-radius:10px;background:var(--surface)}
+.sp-row .val.allow{color:#34d399} .sp-row .val.block{color:var(--red)}
+.sp-row a{color:var(--teal);cursor:pointer;font-size:12px}
 /* profiles */
 #prof{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;margin:0 2px}
 #prof:hover{background:var(--hover)}
@@ -207,6 +223,8 @@ browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;p
 <div class="panel" id="dlPanel"></div>
 <div class="panel" id="menuPanel"></div>
 <div class="panel" id="profPanel"></div>
+<div class="panel" id="permPanel"></div>
+<div class="panel" id="sitePanel"></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -308,15 +326,15 @@ function closePanels() {
   for (const p of document.querySelectorAll('.panel')) p.classList.remove('open');
   document.body.classList.remove('overlay'); B.send('overlay', false);
 }
-function openPanel(id, anchor) {
+function openPanel(id, anchor, align) {
   closePanels();
   const p = $(id), r = $(anchor).getBoundingClientRect();
   p.classList.add('open'); document.body.classList.add('overlay'); B.send('overlay', true);
   const w = p.offsetWidth;
   p.style.top = (r.bottom + 6) + 'px';
-  p.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+  p.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, align === 'left' ? r.left - 12 : r.right - w)) + 'px';
 }
-$('scrim').onmousedown = closePanels;
+$('scrim').onmousedown = () => closePanels();
 // An extension pop-up is open (drawn by the main process above this toolbar): the clear backdrop catches outside clicks.
 B.on('extPopup', (on) => document.body.classList.toggle('overlay', !!on));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePanels(); if (document.body.classList.contains('finding')) B.send('findClose'); } });
@@ -352,6 +370,7 @@ function renderMenu() {
   $('menuPanel').innerHTML = item('newtab', 'New tab', 'Ctrl+T') + item('private', 'New private tab', 'Ctrl+Shift+N') +
     '<div class="sep"></div>' + item('page:history', 'History', 'Ctrl+H') + item('page:bookmarks', 'Bookmarks', 'Ctrl+Shift+O') +
     item('page:downloads', 'Downloads', 'Ctrl+J') + (S.mine ? item('page:extensions', 'Extensions', '') : '') + item('bmbar', S.bookmarksMode === 'always' ? 'Bookmarks bar: new tab only' : 'Bookmarks bar: always show', 'Ctrl+Shift+B') +
+    (S.sidePanel ? '<div class="sep"></div>' + item('closeSidePanel', 'Close side panel (' + esc(S.sidePanel) + ')', '') : '') +
     '<div class="sep"></div>' + item('find', 'Find in page', 'Ctrl+F') +
     `<div class="zoomrow"><span class="grow">Zoom</span><button class="zb" data-c="zoomOut">−</button><span style="min-width:42px;text-align:center">${z}%</span><button class="zb" data-c="zoomIn">+</button></div>` +
     '<div class="sep"></div>' + item('page:settings', 'Settings', '') + item('devtools', 'Developer tools', 'F12') + item('page:about', 'About Bilby Browser', '');
@@ -366,6 +385,46 @@ $('shields').onclick = () => { openPanel('shieldsPanel', 'shields'); renderShiel
 $('dl').onclick = () => { openPanel('dlPanel', 'dl'); renderDownloads(); };
 $('menu').onclick = () => { openPanel('menuPanel', 'menu'); renderMenu(); };
 $('prof').onclick = () => { renderProfiles(); openPanel('profPanel', 'prof'); B.send('profilePanel'); };
+
+// ---- site permissions ----
+const PERM = {
+  camera: ['Use your camera', '<path d="M3 7h12v10H3z"/><path d="M15 10l6-3v10l-6-3"/>'],
+  microphone: ['Use your microphone', '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'],
+  geolocation: ['Know your location', '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'],
+  notifications: ['Show notifications', '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'],
+  'display-capture': ['See your screen', '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'],
+  'clipboard-read': ['See what you copy', '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9z"/>'],
+};
+const permLabel = (k) => (PERM[k] || [k.replace(/-/g, ' ')])[0];
+const permIcon = (k) => `<svg viewBox="0 0 24 24">${(PERM[k] || [0, '<circle cx="12" cy="12" r="8"/>'])[1]}</svg>`;
+let permId = null;
+B.on('permAsk', (q) => {
+  permId = null;
+  $('permPanel').innerHTML = `<div class="perm-q"><b>${esc(q.host)}</b> wants to</div>
+    <div class="perm-what">${q.keys.map((k) => `<span>${permIcon(k)}${esc(permLabel(k))}</span>`).join('')}</div>
+    <div class="perm-btns"><button class="pri" data-a="allow">Allow while visiting the site</button>
+      <button data-a="once">Allow this time</button><button data-a="block">Never allow</button></div>`;
+  for (const b of $('permPanel').querySelectorAll('[data-a]')) b.onclick = () => { const id = permId; permId = null; closePanels(); B.send('permAnswer', { id, answer: b.dataset.a }); };
+  openPanel('permPanel', 'lock', 'left');
+  permId = q.id;                       // after openPanel, which closes other panels first
+});
+// Closing the bubble any other way (click outside, Esc) answers "not now" for this request.
+const _closePanels = closePanels;
+closePanels = function () { if (permId) { const id = permId; permId = null; B.send('permAnswer', { id, answer: 'dismiss' }); } _closePanels(); };
+async function renderSite() {
+  const r = await B.invoke('siteInfo');
+  if (!r || !r.origin) return false;
+  const rows = Object.entries(r.perms || {});
+  $('sitePanel').innerHTML = `<div class="ph"><h3>${esc(r.host)}</h3></div>
+    <div class="sub" style="padding:0 16px 10px">${S.secure === 'https' ? 'Connection is secure' : S.secure === 'http' ? 'Not secure: this site doesn\'t use HTTPS' : ''}</div>
+    ${rows.length ? '<div class="sep"></div><div class="plab">Permissions</div>' + rows.map(([k, v]) => `<div class="sp-row">${permIcon(k)}<span class="grow">${esc(permLabel(k))}</span>
+      <span class="val ${v}">${v === 'allow' ? 'Allowed' : 'Blocked'}</span><a data-k="${esc(k)}">Reset</a></div>`).join('') +
+      '<div class="foot"><span></span><a id="spAll">Reset all</a></div>' : '<div class="sub" style="padding:0 16px 14px">No permissions saved for this site.</div>'}`;
+  for (const a of $('sitePanel').querySelectorAll('[data-k]')) a.onclick = async () => { await B.invoke('siteReset', { origin: r.origin, key: a.dataset.k }); renderSite(); };
+  if ($('spAll')) $('spAll').onclick = async () => { await B.invoke('siteReset', { origin: r.origin }); renderSite(); };
+  return true;
+}
+$('lock').onclick = async () => { if (!S.mine || !/^https?:/.test(S.url || '')) return; if (await renderSite()) openPanel('sitePanel', 'lock', 'left'); };
 
 function avatar(p, cls, id) {
   const g = p && p.google && p.google[0];

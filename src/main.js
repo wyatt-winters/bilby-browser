@@ -23,6 +23,7 @@ const ASSETS = path.join(__dirname, 'assets');
 const INTERNAL = new Set(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'about', 'extensions']);
 const MINE = config.MINE;            // Wyatt's own copy: his screen, no API, extensions
 const PRIVATE = 'private';
+const SIDE_PANEL_WIDTH = 400;
 const PROFILE_COLORS = ['#2bb5f0', '#ff9f1a', '#a78bfa', '#34d399', '#f87171', '#facc15', '#f472b6', '#2dd4bf'];
 const WORKSPACE_NOTIFY = /(^|\.)(mail|calendar|chat|meet)\.google\.com$/;
 
@@ -114,6 +115,7 @@ class Manager {
     this.win.on('blur', () => this.paintUi());
     for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) this.win.on(ev, () => this.paintUi());
     ipcMain.on('ui', (e, cmd, arg) => { if (e.sender === this.ui.webContents) this.uiCommand(cmd, arg); });
+    ipcMain.on('bilby-sidepanel', (e, cmd, arg) => this.sidePanelMessage(e, String(cmd), arg));
     ipcMain.handle('ui-ask', (e, cmd, arg) => (e.sender === this.ui.webContents ? this.uiAsk(cmd, arg) : null));
     ipcMain.handle('page-ask', (e, cmd, arg) => {
       const u = (e.senderFrame && e.senderFrame.url) || '';
@@ -130,7 +132,9 @@ class Manager {
     const h = this.chromeHeight;
     this.ui.setBounds({ x: 0, y: 0, width: b.width, height: this.overlay ? b.height : h });
     const t = this.tabs.get(this.active);
-    if (t && !t.sleeping) t.view.setBounds({ x: 0, y: h, width: b.width, height: Math.max(100, b.height - h) });
+    const spw = this.sidePanel ? Math.min(SIDE_PANEL_WIDTH, Math.max(260, Math.round(b.width * 0.4))) : 0;
+    if (t && !t.sleeping) t.view.setBounds({ x: 0, y: h, width: Math.max(200, b.width - spw), height: Math.max(100, b.height - h) });
+    if (this.sidePanel) this.sidePanel.view.setBounds({ x: b.width - spw + 1, y: h, width: spw - 1, height: Math.max(100, b.height - h) });
   }
 
   raiseUi() { if (this.win) this.win.contentView.addChildView(this.ui); }     // toolbar stays above the page
@@ -141,6 +145,7 @@ class Manager {
     if (this.extPopup) this.closeExtPopup();
     if (tab.extensible) { try { this.ext.get(tab.profile).extensions.selectTab(tab.wc); } catch (_) { /* not tracked */ } }
     this.win.contentView.addChildView(tab.view);
+    if (this.sidePanel) this.win.contentView.addChildView(this.sidePanel.view);   // the panel stays across tabs, like Chrome
     this.raiseUi();
     this.active = tab.id;
     tab.lastUsed = Date.now();
@@ -189,7 +194,7 @@ class Manager {
       bookmarksMode: barMode(s.showBookmarks), find: this.find, mine: MINE,
       frameless: this.frameless, maximized: !!(this.win && this.win.isMaximized()), focused: !!(this.win && this.win.isFocused()),
       extensions: !!(a && a.extensible), partition: a ? partition(a.profile) : "", profile: a ? a.profile : this.settings().defaultProfile,
-      profiles: this.profileState(),
+      profiles: this.profileState(), sidePanel: this.sidePanel ? this.sidePanel.name : null,
     });
   }
 
@@ -204,6 +209,8 @@ class Manager {
       case 'overlay': if (!arg && this.extPopup) { this.closeExtPopup(); break; }
         this.overlay = !!arg; this.ui.setBackgroundColor(this.overlay ? '#00000000' : '#12151b'); this.layout(); if (!arg && t && !t.sleeping) t.wc.focus(); break;
       case 'takeover': this.setControl('human'); break;
+      case 'closeSidePanel': this.closeSidePanel(); break;
+      case 'permAnswer': if (arg) this.answerPerm(String(arg.id), String(arg.answer)); break;
       case 'profileOpen': if (this.profile(String(arg))) this.open({ url: 'bilby://newtab', profile: String(arg) }); break;
       case 'profileAdd': try { this.addProfile(arg); } catch (_) { /* no name */ } break;
       case 'profileRemove': this.removeProfile(String(arg)); break;
@@ -247,6 +254,8 @@ class Manager {
 
   async uiAsk(cmd, arg) {
     if (cmd === 'suggest') return this.store.suggest(arg);
+    if (cmd === 'siteInfo') return this.siteInfo();
+    if (cmd === 'siteReset') return this.resetSitePerm(String(arg.origin), arg.key ? String(arg.key) : '');
     return null;
   }
 
@@ -416,14 +425,16 @@ class Manager {
     this.blocker.attach(ses);
     ses.protocol.handle('bilby', (req) => this.serveInternal(req));
     ses.setPermissionRequestHandler((wc, permission, cb, details) => this.permission(wc, permission, details).then(cb, () => cb(false)));
-    ses.setPermissionCheckHandler((_wc, permission, origin) => {
+    ses.setPermissionCheckHandler((_wc, permission, origin, details) => {
       if (['fullscreen', 'clipboard-sanitized-write', 'pointerLock'].includes(permission)) return true;
+      if (MINE) return this.siteAllowed(origin, permission, details && details.mediaType ? [details.mediaType] : null) === true;
       if (permission === 'notifications') return this.notifyAllowed(origin);
       return this.permissionGrants.get(`${origin}|${permission}`) === true;
     });
     // Screen sharing (Google Meet "Present"): KDE's own picker chooses the screen or window, after Wyatt's OK.
     ses.setDisplayMediaRequestHandler(async (request, cb) => {
-      const r = await this.approvals.ask('permissions', hostOf(request.securityOrigin), 'It wants to share your screen');
+      const r = MINE ? { allowed: await this.askSite(request.securityOrigin, 'display-capture', null, request.frame && request.frame.top ? request.frame.top : null) }
+        : await this.approvals.ask('permissions', hostOf(request.securityOrigin), 'It wants to share your screen');
       if (!r.allowed) return cb({});
       try {
         const sources = await desktopCapturer.getSources({ types: ['screen'] });
@@ -456,6 +467,7 @@ class Manager {
     if (['fullscreen', 'clipboard-sanitized-write', 'pointerLock'].includes(permission)) return true;
     let origin = '';
     try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch (_) { /* opaque */ }
+    if (MINE) return this.askSite(origin, permission, details.mediaTypes || null, wc);
     if (permission === 'notifications') return this.notifyAllowed(origin);
     const key = `${origin}|${permission}`;
     if (this.permissionGrants.has(key)) return this.permissionGrants.get(key);
@@ -466,6 +478,88 @@ class Manager {
     this.permissionGrants.set(key, r.allowed);
     if (tab) tab.dialogsSeen.push({ type: 'permission_answer', permission, origin, allowed: r.allowed, how: r.how });
     return r.allowed;
+  }
+
+  // ---- site permissions (Wyatt's copy): Chrome-style Allow / Block, asked in the toolbar ------------
+  // Asked in a bubble under the address bar, drawn by the toolbar itself, so the desktop can't hide it behind
+  // the window. "Allow" and "Block" are remembered per site; "Allow this time" lasts until the tab closes.
+  sitePerms() {
+    if (!this._sitePerms) {
+      try { this._sitePerms = JSON.parse(fs.readFileSync(path.join(config.paths.data, 'site-permissions.json'), 'utf8')); } catch (_) { this._sitePerms = {}; }
+    }
+    return this._sitePerms;
+  }
+  saveSitePerms() {
+    const f = path.join(config.paths.data, 'site-permissions.json');
+    try { fs.writeFileSync(f + '.tmp', JSON.stringify(this._sitePerms, null, 1)); fs.renameSync(f + '.tmp', f); } catch (_) { /* disk full */ }
+  }
+  // "media" splits into camera and microphone, as in Chrome.
+  permKeys(permission, mediaTypes) {
+    if (permission !== 'media') return [permission];
+    const t = (mediaTypes && mediaTypes.length ? mediaTypes : ['audio', 'video']).map((m) => (m === 'video' ? 'camera' : 'microphone'));
+    return [...new Set(t)];
+  }
+  // true / false when remembered (or allowed this time), undefined when it has to ask
+  siteAllowed(origin, permission, mediaTypes) {
+    const keys = this.permKeys(permission, mediaTypes);
+    const saved = this.sitePerms()[origin] || {};
+    const once = this.permOnce || (this.permOnce = new Map());
+    let all = true;
+    for (const k of keys) {
+      const v = once.get(`${origin}|${k}`) || saved[k];
+      if (v === 'block') return false;
+      if (v !== 'allow') all = false;
+    }
+    return all ? true : undefined;
+  }
+  askSite(origin, permission, mediaTypes, wc) {
+    const known = this.siteAllowed(origin, permission, mediaTypes);
+    if (known !== undefined) return Promise.resolve(known);
+    if (!origin || origin === 'null' || !this.ui) return Promise.resolve(false);
+    const keys = this.permKeys(permission, mediaTypes);
+    return new Promise((resolve) => {
+      this.permQueue = this.permQueue || [];
+      this.permQueue.push({ id: crypto.randomUUID(), origin, host: hostOf(origin), keys, resolve, wc });
+      if (this.permQueue.length === 1) this.showPermAsk();
+    });
+  }
+  showPermAsk() {
+    const q = (this.permQueue || [])[0];
+    if (!q || !this.ui) return;
+    const t = q.wc && this.tabByWc(q.wc);
+    if (t && t.id !== this.active) this.showTab(t);              // ask on the tab that wants it
+    if (this.win && !this.win.isFocused()) this.win.focus();
+    this.ui.webContents.send('permAsk', { id: q.id, host: q.host, keys: q.keys });
+  }
+  answerPerm(id, answer) {
+    const q = (this.permQueue || [])[0];
+    if (!q || q.id !== id) return;
+    this.permQueue.shift();
+    const allow = answer === 'allow' || answer === 'once';
+    if (answer === 'allow' || answer === 'block') {
+      const sp = this.sitePerms();
+      sp[q.origin] = sp[q.origin] || {};
+      for (const k of q.keys) sp[q.origin][k] = answer;
+      this.saveSitePerms();
+    } else if (answer === 'once') {
+      for (const k of q.keys) this.permOnce.set(`${q.origin}|${k}`, 'allow');
+    }
+    q.resolve(allow);
+    this.paintUi();
+    if (this.permQueue.length) setTimeout(() => this.showPermAsk(), 150);
+  }
+  siteInfo() {
+    const t = this.tabs.get(this.active);
+    let origin = '';
+    try { origin = new URL(t.wc.getURL()).origin; } catch (_) { /* none */ }
+    return { origin, host: hostOf(origin), perms: (this.sitePerms()[origin] || {}) };
+  }
+  resetSitePerm(origin, key) {
+    const sp = this.sitePerms();
+    if (sp[origin]) { if (key) delete sp[origin][key]; else delete sp[origin]; if (sp[origin] && !Object.keys(sp[origin]).length) delete sp[origin]; }
+    for (const k of [...(this.permOnce || new Map()).keys()]) if (k.startsWith(origin + '|') && (!key || k.endsWith('|' + key))) this.permOnce.delete(k);
+    this.saveSitePerms();
+    return this.siteInfo();
   }
 
   download(item, wc, profile) {
@@ -677,6 +771,12 @@ class Manager {
     const { installChromeWebStore, uninstallExtension } = require('electron-chrome-web-store');
     const ses = session.fromPartition(partition(profile));
     const dir = this.extensionsDir(profile);
+    // chrome.sidePanel has to be added before the extensions library's own preload, which freezes `chrome`.
+    const spPreload = path.join(__dirname, 'ext-sidepanel-preload.js');
+    try {
+      ses.registerPreloadScript({ id: 'bilby-sidepanel-frame', type: 'frame', filePath: spPreload });
+      ses.registerPreloadScript({ id: 'bilby-sidepanel-sw', type: 'service-worker', filePath: spPreload });
+    } catch (e) { log(`side panel API unavailable: ${e.message}`); }
     const extensions = new ElectronChromeExtensions({
       session: ses,
       createTab: async (details) => {
@@ -701,6 +801,8 @@ class Manager {
           const tab = details.tabId >= 0 ? ba.ctx.store.getTabById(details.tabId) : ba.ctx.store.getActiveTabOfCurrentWindow();
           const url = tab && ba.getPopupUrl(details.extensionId, tab.id);
           if (url) return this.openExtPopup(ses, details.extensionId, url, details.anchorRect);
+          const side = this.sidePanelPath(ses, details.extensionId);
+          if (side) return this.toggleSidePanel(ses, details.extensionId, side);
         } catch (e) { log(`extension pop-up: ${e.message}`); }
         return original(details);       // no pop-up: the extension's own click handler runs
       };
@@ -761,6 +863,62 @@ class Manager {
     this.win.contentView.addChildView(view);              // above the toolbar backdrop
     place();
     wc.loadURL(url).then(() => wc.focus()).catch((e) => log(`extension pop-up didn't load: ${e.message}`));
+  }
+
+  // ---- extension side panel (Chrome's right-hand panel) ----------------------------------------
+  sidePanelPath(ses, extensionId) {
+    const over = (this.sidePanelPaths || {})[extensionId];
+    if (over) return over;
+    const e = ses.extensions.getExtension(extensionId);
+    const sp = e && e.manifest && e.manifest.side_panel;
+    return sp && sp.default_path ? sp.default_path : null;
+  }
+
+  toggleSidePanel(ses, extensionId, page, forceOpen = false) {
+    const open = this.sidePanel;
+    if (open && open.extensionId === extensionId && !forceOpen) { this.closeSidePanel(); return; }
+    if (open && open.extensionId === extensionId && forceOpen) return;
+    this.closeSidePanel(true);
+    this.closeExtPopup();
+    const e = ses.extensions.getExtension(extensionId);
+    if (!e || !this.win) return;
+    const view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    view.setBackgroundColor('#ffffff');
+    const wc = view.webContents;
+    wc.setWindowOpenHandler(({ url: u }) => { this.open({ url: u, profile: this.lastHumanProfile() }); return { action: 'deny' }; });
+    wc.on('destroyed', () => { if (this.sidePanel && this.sidePanel.view === view) { this.sidePanel = null; this.layout(); this.paintUi(); } });
+    this.sidePanel = { extensionId, name: e.name, view };
+    this.win.contentView.addChildView(view);
+    this.raiseUi();
+    this.layout();
+    this.paintUi();
+    wc.loadURL(`chrome-extension://${extensionId}/${String(page).replace(/^\//, '')}`).catch((err) => log(`side panel didn't load: ${err.message}`));
+  }
+
+  closeSidePanel(quiet) {
+    const sp = this.sidePanel;
+    if (!sp) return;
+    this.sidePanel = null;
+    try { this.win && this.win.contentView.removeChildView(sp.view); } catch (_) { /* gone */ }
+    try { if (!sp.view.webContents.isDestroyed()) sp.view.webContents.close(); } catch (_) { /* gone */ }
+    if (!quiet) { this.layout(); this.paintUi(); }
+  }
+
+  // chrome.sidePanel.open()/setOptions() from an extension page (see ext-sidepanel-preload.js)
+  sidePanelMessage(e, cmd, arg) {
+    const u = (e.senderFrame && e.senderFrame.url) || '';
+    const m = /^chrome-extension:\/\/([a-p]{32})\//.exec(u);
+    if (!m || !this.ext) return;
+    const id = m[1];
+    const rec = [...this.ext.values()].find((r) => r.ses === e.sender.session);
+    if (!rec || !rec.ses.extensions.getExtension(id)) return;
+    if (cmd === 'setOptions' && arg && typeof arg.path === 'string') {
+      this.sidePanelPaths = this.sidePanelPaths || {};
+      this.sidePanelPaths[id] = arg.path;
+    } else if (cmd === 'open') {
+      const page = (arg && typeof arg.path === 'string' && arg.path) || this.sidePanelPath(rec.ses, id);
+      if (page) this.toggleSidePanel(rec.ses, id, page, true);
+    }
   }
 
   closeExtPopup() {
