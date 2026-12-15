@@ -98,7 +98,7 @@ exec_chromium() {
   mkdir -p "$PROFILE" "$ADDONS"
   rm -rf "$ADDONS/theme"                  # (0.5.0 test build had a theme add-on; the theme is a policy now)
   for d in newtab bilby; do         # refresh the add-ons when the package updated them
-    if ! diff -rq "$SRC/$d" "$ADDONS/$d" >/dev/null 2>&1; then rm -rf "$ADDONS/$d"; cp -r "$SRC/$d" "$ADDONS/$d"; fi
+    if ! diff -rq -x _metadata "$SRC/$d" "$ADDONS/$d" >/dev/null 2>&1; then rm -rf "$ADDONS/$d"; mkdir -p "$ADDONS/$d"; (cd "$SRC/$d" && tar --exclude=_metadata -cf - .) | (cd "$ADDONS/$d" && tar -xf -) || true; fi
   done
   # First start: bring over the bookmarks from the previous Bilby Browser.
   if [ ! -e "$PROFILE/Default/Bookmarks" ] && [ -f "$HOME/.local/share/bilby-browser/mine/bookmarks.json" ]; then

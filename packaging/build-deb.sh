@@ -16,7 +16,8 @@ install -m 0755 "$ROOT/packaging/bilby-browser.sh" "$P/usr/bin/bilby-browser"
 install -D -m 0755 "$ROOT/packaging/bilby-service.py" "$P/usr/lib/bilby-browser/bilby-service.py"
 mkdir -p "$P/usr/share/bilby-browser"
 cp -r "$ROOT/packaging/chromium" "$P/usr/share/bilby-browser/chromium"
-rm -rf "$P/usr/share/bilby-browser/chromium/policies"
+rm -rf "$P/usr/share/bilby-browser/chromium/policies" "$P"/usr/share/bilby-browser/chromium/*/_metadata
+chmod -R u+rwX,go+rX "$P/usr/share/bilby-browser/chromium"
 for d in /etc/chromium-browser/policies /etc/chromium/policies; do      # snap Chromium / Debian-style Chromium
   install -D -m 0644 "$ROOT/packaging/chromium/policies/managed/bilby-browser.json" "$P$d/managed/bilby-browser.json"
   install -D -m 0644 "$ROOT/packaging/chromium/policies/recommended/bilby-browser.json" "$P$d/recommended/bilby-browser.json"
