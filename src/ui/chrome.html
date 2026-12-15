@@ -192,6 +192,7 @@ browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;p
   <div id="railHead"><svg class="wavemark" viewBox="0 0 40 24"><path d="M2 20c6 0 8-4 10-8 3-6 9-9 15-7 5 2 6 8 2 10-3 1-5-2-3-4"/><path d="M8 22c5 0 7-2 9-5"/></svg><span id="word">Bilby</span>
     <button class="rb" id="addWave" title="New wave (Ctrl+T)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="rb" id="seek" title="Find any wave (Ctrl+K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+    <button class="rb" id="railHide" title="Hide the sidebar (Ctrl+B)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M15 10l-2 2 2 2"/></svg></button>
     <button class="rb" id="railMenu" title="More"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
   <div class="raillabel">Swells</div>
   <div id="moored" title="Moored waves: drop a wave here to anchor it"></div>
@@ -208,6 +209,7 @@ browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;p
 <div id="chrome">
   <div id="glow"></div>
   <div id="toolbar">
+    <button class="ib" id="railShow" title="Show the sidebar (Ctrl+B)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
     <button class="ib" id="back" title="Back (Alt+Left)"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
     <button class="ib" id="fwd" title="Forward (Alt+Right)"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
     <button class="ib" id="reload" title="Reload (Ctrl+R)"><svg viewBox="0 0 24 24" id="reloadIcon"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
@@ -548,7 +550,7 @@ let thumbs = {};                       // tab id -> picture, for crests and the 
 let lastRect = '';
 let dragId = null;
 
-const railW = () => (S.rail === 'slim' ? RAIL_SLIM : RAIL_OPEN);
+const railW = () => (S.rail === 'hidden' ? 0 : S.rail === 'slim' ? RAIL_SLIM : RAIL_OPEN);
 function sendRect() {
   const r = { x: railW(), y: $('chrome').offsetHeight };
   const k = r.x + ',' + r.y;
@@ -635,6 +637,7 @@ function dropZone(el, onDrop) {
 
 function renderRail() {
   document.body.classList.toggle('slim', S.rail === 'slim');
+  document.body.classList.toggle('railhidden', S.rail === 'hidden');
   document.body.classList.toggle('light', S.theme === 'light');
   const g = groups(), age = ages();
   const moored = $('moored'); moored.textContent = '';
@@ -682,11 +685,26 @@ function renderRail() {
   shore.append(add);
   dropZone(shore, (id) => B.send('move', { id, before: null, swell: null, pinned: false }));
   sea.append(shore);
+  if (S.messages) sea.append(dockEl(S.messages));
   const on = sea.querySelector('.wave.on');
   if (on && renderRail.lastActive !== S.active) { on.scrollIntoView({ block: 'nearest' }); renderRail.lastActive = S.active; }
   $('splitBtn').classList.toggle('on', !!(S.split && (S.split.a === S.active || S.split.b === S.active)));
   $('themeBtn').title = S.theme === 'light' ? 'Night swell (dark)' : 'Day swell (light)';
   placeDivider();
+}
+
+// Docked web apps under the shore: Google Messages, with new texts right in the rail.
+function dockEl(m) {
+  const d = document.createElement('section'); d.className = 'dock';
+  const fresh = (m.items || []).filter((x) => !x.seen);
+  const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + 'm' : Math.round(s / 3600) + 'h'; };
+  d.innerHTML = `<div class="shorelabel">Docked</div>
+    <div class="app${m.open ? ' on' : ''}" title="Google Messages: open in the side panel"><span class="appic"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></span>
+      <span class="t">Messages</span>${m.unread ? `<b class="unread">${m.unread}</b>` : m.loaded ? '' : '<span class="sub">loading…</span>'}</div>
+    ${fresh.slice(0, 3).map((x) => `<div class="text" data-m="${x.id}" title="Open this conversation"><div class="who"><b>${esc(x.title)}</b><span>${ago(x.time)}</span></div><div class="body">${esc(x.body)}</div></div>`).join('')}`;
+  d.querySelector('.app').onclick = () => B.send('messages');
+  for (const t of d.querySelectorAll('[data-m]')) t.onclick = () => B.send('messagesOpen', Number(t.dataset.m));
+  return d;
 }
 
 // A collapsed swell shows a little stack of its pages.
@@ -888,13 +906,16 @@ $('tide').onmousedown = (e) => { if (e.target === $('tide')) closeTide(); };
 // ---- rail buttons ----
 $('seek').onclick = openSwitcher;
 $('addWave').onclick = () => B.send('newtab');
+$('railHide').onclick = () => B.send('rail', 'hidden');
+$('railShow').onclick = () => B.send('rail', S.rail === 'hidden' ? 'open' : 'hidden');
 $('newWavePill').onclick = () => B.send('newtab');
 $('homeBtn').onclick = () => B.send('go', 'bilby://newtab');
 $('railMenu').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); ctxMenu([
   { label: 'New swell', run: () => B.send('newSwell') },
   { label: 'Tide chart', kbd: 'Ctrl+Shift+E', run: openTide },
   { label: 'Find a wave', kbd: 'Ctrl+K', run: openSwitcher },
-  { label: S.rail === 'slim' ? 'Widen the rail' : 'Slim the rail', run: () => B.send('rail', S.rail === 'slim' ? 'open' : 'slim') },
+  { label: S.rail === 'slim' ? 'Widen the rail' : 'Slim the rail (icons only)', run: () => B.send('rail', S.rail === 'slim' ? 'open' : 'slim') },
+  { label: 'Hide the sidebar', kbd: 'Ctrl+B', run: () => B.send('rail', 'hidden') },
   { label: S.theme === 'light' ? 'Night swell (dark)' : 'Day swell (light)', run: () => B.send('theme', S.theme === 'light' ? 'dark' : 'light') },
 ], r.left, r.bottom + 6); };
 $('tideBtn').onclick = openTide;

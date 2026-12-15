@@ -239,3 +239,27 @@ body.light #take{color:var(--text)}
 .crestpath.ghost{fill:none;stroke:var(--dim);stroke-dasharray:5 5;filter:none;animation:none}
 .crestlabel.ghost{border-style:dashed;color:var(--muted);--sc:var(--dim)}
 .tcard{border-radius:var(--r2)} .set{border-radius:var(--r3)}
+
+/* hidden sidebar: the rail slides away; the toolbar button brings it back */
+#railShow{display:grid}
+body.railhidden #rail{transform:translateX(-100%);pointer-events:none}
+#rail{transition:width .35s var(--glide),transform .35s var(--glide)}
+body:not(.railhidden) #railShow svg path{opacity:.4}
+body.slim #railHide{display:none}
+
+/* docked apps (Messages) */
+.dock{padding:4px 0 30px}
+.dock .app{display:flex;align-items:center;gap:10px;height:42px;padding:0 10px 0 11px;border-radius:var(--r2);border:1px solid var(--line);background:#ffffff05;cursor:pointer;
+  transition:border-color .2s,background .2s,box-shadow .3s}
+.dock .app:hover{border-color:#2DE1FF66;background:#2DE1FF0d}
+.dock .app.on{border-color:#2DE1FFaa;box-shadow:0 0 18px -6px #2DE1FF}
+.dock .appic{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,#2DE1FF,#1a8fff);color:#0B1226;flex:none}
+.dock .appic svg{width:15px;height:15px;stroke-width:2.2}
+.dock .t{flex:1;font-size:13px;color:var(--text)}
+.dock .unread{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--coral,#FF6B5E);color:#fff;font:700 11px/20px "InterB";text-align:center;box-shadow:0 0 12px #FF6B5E88;animation:pulse 2s infinite}
+.dock .text{margin:6px 0 0 14px;padding:8px 10px;border-radius:12px;border-left:2px solid #2DE1FF;background:#2DE1FF0b;cursor:pointer;animation:swellin .35s var(--glide);transition:background .2s}
+.dock .text:hover{background:#2DE1FF1a}
+.dock .who{display:flex;justify-content:space-between;gap:8px;font-size:12.5px} .dock .who span{color:var(--dim);font-size:11px}
+.dock .body{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+body.slim .dock .t,body.slim .dock .text,body.slim .dock .shorelabel{display:none} body.slim .dock .app{justify-content:center;padding:0;position:relative}
+body.slim .dock .unread{position:absolute;top:-4px;right:2px}
