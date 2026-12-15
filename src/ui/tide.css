@@ -263,3 +263,7 @@ body.slim #railHide{display:none}
 .dock .body{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 body.slim .dock .t,body.slim .dock .text,body.slim .dock .shorelabel{display:none} body.slim .dock .app{justify-content:center;padding:0;position:relative}
 body.slim .dock .unread{position:absolute;top:-4px;right:2px}
+
+#railWiden{display:none}
+body.slim #railWiden{display:grid}
+body.slim #railHead .wavemark{display:none}

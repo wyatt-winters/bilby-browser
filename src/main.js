@@ -389,7 +389,7 @@ class Manager {
       'ctrl+shift++': () => this.uiCommand('zoomIn'), 'ctrl+-': () => this.uiCommand('zoomOut'), 'ctrl+0': () => this.uiCommand('zoomReset'),
       'f12': () => this.uiCommand('devtools'), 'ctrl+shift+i': () => this.uiCommand('devtools'),
       'ctrl+shift+space': () => this.toggleControl(),
-      'ctrl+b': () => this.uiCommand('rail', this.tide.rail === 'hidden' ? 'open' : 'hidden'),
+      'ctrl+b': () => this.uiCommand('rail', this.tide.rail === 'open' ? 'hidden' : 'open'),
       'ctrl+k': () => this.uiOverlay('switcher'), 'ctrl+shift+e': () => this.uiOverlay('tide'),
       'ctrl+shift+s': () => (this.split ? this.uiCommand('unsplit') : this.splitWith(null)),
       'ctrl+shift+m': () => t && this.uiCommand('pin', t.id),
