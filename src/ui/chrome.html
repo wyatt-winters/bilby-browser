@@ -1,17 +1,18 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' bilby: crx: * data: blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' bilby: crx: * data: blob:">
 <style>
 :root{
-  --bg:#0c0e12; --bar:#12151b; --surface:#181c24; --raise:#1f2430; --hover:#262c39; --line:#ffffff12; --line2:#ffffff1f;
-  --text:#e8ebf1; --muted:#8a93a5; --dim:#5d6575;
-  --teal:#2bb5f0; --teal2:#1688c4; --gold:#f2b632; --orange:#ff9f1a; --red:#ff5d5d; --violet:#8b5cf6;
+  --navy:#0B1226; --cyan:#2DE1FF; --coral:#FF6B5E; --foam:#F4F7FB; --r1:8px; --r2:16px; --r3:24px;
+  --bg:#070d1d; --bar:#0B1226; --surface:#111a33; --raise:#152042; --hover:#1c2a52; --line:#9fc4ff14; --line2:#9fc4ff26;
+  --text:#F4F7FB; --muted:#93a3c6; --dim:#5d6c92; --neon:#FF6B5E; --sea:#0d1a3a;
+  --teal:#2DE1FF; --teal2:#18b4d4; --gold:#f2b632; --orange:#FF6B5E; --red:#FF6B5E; --violet:#8b5cf6;
   --r:10px; --ease:cubic-bezier(.2,.8,.2,1);
-  font:13px/1.35 "Inter","Segoe UI","Noto Sans",system-ui,sans-serif; color:var(--text);
+  font:13px/1.35 "InterB","Inter","Segoe UI","Noto Sans",system-ui,sans-serif; color:var(--text);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:transparent;overflow:hidden;user-select:none;height:100%}
-#chrome{background:var(--bar);border-bottom:1px solid var(--line);position:relative;z-index:2}
+#chrome{position:fixed;left:var(--railw,272px);right:0;top:0;background:var(--bar);border-bottom:1px solid var(--line);z-index:2;transition:left .35s var(--ease)}
 #glow{height:2px;background:linear-gradient(90deg,transparent,var(--teal),transparent);transition:background .4s var(--ease)}
 body.human #glow{background:linear-gradient(90deg,transparent,var(--orange),transparent)}
 body.wait #glow{background:linear-gradient(90deg,transparent,var(--red),transparent);animation:pulse 1.4s infinite}
@@ -25,7 +26,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 body.frameless #tabrow{-webkit-app-region:drag;padding-right:0}
 body.frameless #tabrow > *, body.frameless .tab{-webkit-app-region:no-drag}
 body.frameless #tabs{-webkit-app-region:no-drag}
-#winctl{display:none;align-self:stretch;margin:-6px 0 0 4px;flex:none}
+#winctl{display:none;align-self:stretch;margin:0 0 0 4px;flex:none}
 body.frameless #winctl{display:flex}
 #winctl button{width:46px;height:100%;display:grid;place-items:center;color:var(--muted);transition:background .12s,color .12s}
 #winctl button:hover{background:var(--hover);color:var(--text)}
@@ -65,7 +66,10 @@ body.wait #pill{background:#ff5d5d22;color:var(--red)}
 #take:hover{background:var(--hover)} body.human #take{background:var(--teal);color:#04223a;border-color:transparent}
 
 /* toolbar */
-#toolbar{display:flex;align-items:center;gap:4px;height:46px;padding:0 8px;background:var(--surface)}
+#toolbar{display:flex;align-items:center;gap:4px;height:50px;padding:0 0 0 10px;background:var(--bar)}
+body.frameless #toolbar{-webkit-app-region:drag}
+body.frameless #toolbar > *{-webkit-app-region:no-drag}
+body.frameless #toolbar #dragfill{-webkit-app-region:drag}
 .ib{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--muted);position:relative;transition:background .15s,color .15s}
 .ib:hover:not(:disabled){background:var(--hover);color:var(--text)} .ib:disabled{opacity:.3;cursor:default}
 .badge{position:absolute;top:3px;right:2px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--teal);color:#04223a;font:700 9.5px/15px system-ui;text-align:center}
@@ -94,9 +98,9 @@ body.finding #find{display:flex}
 #findcount{color:var(--muted);font-size:12px;min-width:44px;text-align:right}
 
 /* overlay + panels */
-#scrim{position:fixed;inset:0;display:none;z-index:1}
+#scrim{position:fixed;inset:0;display:none;z-index:3}
 body.overlay #scrim{display:block}
-.panel{position:fixed;display:none;z-index:3;background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:0 24px 60px #000a,0 2px 8px #0006;
+.panel{position:fixed;display:none;z-index:5;background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:0 24px 60px #000a,0 2px 8px #0006;
   animation:pop .16s var(--ease);overflow:hidden}
 .panel.open{display:block}
 @keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
@@ -179,37 +183,53 @@ browser-action-list::part(action):hover{background-color:var(--hover)}
 browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;padding:0 3px;bottom:3px;right:2px}
 .zoomrow{display:flex;align-items:center;gap:6px;padding:6px 16px}
 .zoomrow .grow{flex:1} .zb{width:30px;height:26px;border-radius:7px;background:var(--surface)} .zb:hover{background:var(--hover)}
-</style></head>
+</style>
+<link rel="stylesheet" href="tide.css">
+</head>
 <body class="">
 <div id="scrim"></div>
+<aside id="rail">
+  <div id="railHead"><svg class="wavemark" viewBox="0 0 40 24"><path d="M2 20c6 0 8-4 10-8 3-6 9-9 15-7 5 2 6 8 2 10-3 1-5-2-3-4"/><path d="M8 22c5 0 7-2 9-5"/></svg><span id="word">Bilby</span>
+    <button class="rb" id="addWave" title="New wave (Ctrl+T)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="rb" id="seek" title="Find any wave (Ctrl+K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+    <button class="rb" id="railMenu" title="More"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+  <div class="raillabel">Swells</div>
+  <div id="moored" title="Moored waves: drop a wave here to anchor it"></div>
+  <div id="sea"></div>
+  <div id="railFoot">
+    <button class="rb" id="homeBtn" title="Home"><svg viewBox="0 0 24 24"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/></svg></button>
+    <button class="rb" id="tideBtn" title="Tide chart (Ctrl+Shift+E)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></button>
+    <button class="rb" id="splitBtn" title="Ride two waves side by side (Ctrl+Shift+S)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 5v14"/></svg></button>
+    <button class="rb" id="themeBtn" title="Day swell (light)"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+    <span class="grow"></span>
+    <button id="newWavePill" title="New wave (Ctrl+T)"><span>New Wave</span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  </div>
+</aside>
 <div id="chrome">
   <div id="glow"></div>
-  <div id="tabrow">
-    <div id="tabs"></div>
-    <button id="newtab" title="New tab (Ctrl+T)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-    <div id="driverSlot"></div><div id="driver"><div id="pill"><img id="face" src="../assets/bilby-48.png" alt=""><i></i><span id="who">Bilby is driving</span></div><button id="take" title="Ctrl+Shift+Space">Take over</button></div>
-    <div id="winctl">
-      <button id="wMin" title="Minimize"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
-      <button id="wMax" title="Maximize"><svg viewBox="0 0 24 24" id="wMaxIcon"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
-      <button id="wClose" title="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
-    </div>
-  </div>
   <div id="toolbar">
     <button class="ib" id="back" title="Back (Alt+Left)"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
     <button class="ib" id="fwd" title="Forward (Alt+Right)"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
     <button class="ib" id="reload" title="Reload (Ctrl+R)"><svg viewBox="0 0 24 24" id="reloadIcon"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
     <button class="ib" id="home" title="New tab page"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></button>
     <div id="omni">
+      <button id="shields" title="Bilby Shields"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><b id="shieldCount">Shield</b></button>
       <span id="lock" title=""><svg viewBox="0 0 24 24" id="lockIcon"></svg></span>
       <input id="url" spellcheck="false" autocomplete="off" placeholder="Search or enter address">
       <span id="zoom"></span>
       <button class="ib" id="star" title="Bookmark this page (Ctrl+D)" style="width:28px;height:28px"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
-      <button class="ib" id="shields" title="Bilby Shields"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><b id="shieldCount">0</b></button>
     </div>
     <div id="exts"></div>
     <button class="ib" id="dl" title="Downloads (Ctrl+J)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="badge" id="dlBadge" style="display:none"></span></button>
     <button id="prof" title="Profiles and Google account"><span class="av" id="profAv"></span></button>
     <button class="ib" id="menu" title="Menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/></svg></button>
+    <div id="driver"><div id="pill"><img id="face" src="../assets/bilby-48.png" alt=""><i></i><span id="who">Bilby is driving</span></div><button id="take" title="Pause Muse (Ctrl+Shift+Space)"><svg viewBox="0 0 24 24" id="takeIcon"><path d="M9 6v12M15 6v12"/></svg><span id="takeText">Pause Muse</span></button></div>
+    <div id="dragfill"></div>
+    <div id="winctl">
+      <button id="wMin" title="Minimize"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+      <button id="wMax" title="Maximize"><svg viewBox="0 0 24 24" id="wMaxIcon"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+      <button id="wClose" title="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </div>
   </div>
   <div id="bmbar"></div>
   <div id="find"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="findIn" placeholder="Find in page"><span id="findcount"></span>
@@ -217,6 +237,7 @@ browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;p
     <button class="ib" id="findDown" style="width:26px;height:26px"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     <button class="ib" id="findX" style="width:26px;height:26px"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 </div>
+<div id="divider" title="Drag to resize"><button class="unsplit" title="Back to one wave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 
 <div class="panel" id="sugg"></div>
 <div class="panel" id="shieldsPanel"></div>
@@ -225,6 +246,9 @@ browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;p
 <div class="panel" id="profPanel"></div>
 <div class="panel" id="permPanel"></div>
 <div class="panel" id="sitePanel"></div>
+<div class="panel" id="ctx"></div>
+<div class="panel" id="switcher"><div class="swhead"><img src="../assets/bilby-48.png" alt=""><input id="swIn" placeholder="Find a wave, a page you've seen, or a bookmark" spellcheck="false" autocomplete="off"><kbd>Esc</kbd></div><div id="swList"></div><div class="swfoot"><span>↑↓ Navigate</span><span>↵ Open</span><span>Esc Close</span></div></div>
+<div id="tide"></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -273,21 +297,10 @@ function render() {
   $('prof').title = cur ? `${cur.name}${cur.google && cur.google[0] ? ' · ' + cur.google[0].email : ' · not signed in to Google'}` : 'Profiles';
   document.body.classList.toggle('wait', !!s.waiting);
   document.body.classList.toggle('bm', !!s.showBookmarks);
-  $('who').textContent = s.waiting ? 'Waiting for you · ' + s.waiting : human ? 'You have control' : 'Bilby is driving';
-  $('take').textContent = human ? 'Hand back to Bilby' : 'Take over';
-  // tabs
-  const tabs = $('tabs'); tabs.textContent = '';
-  for (const t of s.tabs) {
-    const d = document.createElement('div');
-    d.className = 'tab' + (t.id === s.active ? ' on' : '') + (t.sleeping ? ' zz' : '') + (t.private ? ' private' : '') + (t.agent ? ' muse-badge' : '');
-    const tp = (s.profiles || []).length > 1 && !t.private && (s.profiles || []).find((p) => p.id === t.profile);
-    if (tp) { d.classList.add('pc'); d.style.setProperty('--pc', tp.color); }
-    d.title = (t.title || 'New tab') + (t.url ? '\n' + t.url : '') + (tp ? `\nProfile: ${tp.name}` : '');
-    d.innerHTML = `<span class="fav">${fav(t)}</span><span class="t">${esc(t.title || 'New tab')}</span><button class="x" title="Close (Ctrl+W)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
-    d.onmousedown = (e) => { if (e.button === 1) { e.preventDefault(); B.send('close', t.id); } };
-    d.onclick = (e) => { if (e.target.closest('.x')) B.send('close', t.id); else B.send('switch', t.id); };
-    tabs.append(d);
-  }
+  $('who').textContent = s.waiting ? 'Waiting for you · ' + s.waiting : human ? 'Muse paused · you have it' : 'Bilby is riding';
+  $('takeText').textContent = human ? 'Resume Muse' : 'Pause Muse';
+  $('takeIcon').innerHTML = human ? '<path d="M8 6l10 6-10 6z"/>' : '<path d="M9 6v12M15 6v12"/>';
+  renderRail();
   // toolbar
   $('back').disabled = !s.canBack; $('fwd').disabled = !s.canFwd;
   $('reloadIcon').innerHTML = s.loading ? ICONS.stop : ICONS.reload;
@@ -298,8 +311,9 @@ function render() {
   if (!editing) $('url').value = prettyUrl(s.url);
   $('star').className = 'ib' + (s.bookmarked ? ' on' : '');
   const b = s.blocked || {};
-  $('shieldCount').textContent = s.shieldsOn ? fmt(b.total || 0) : 'off';
-  $('shields').className = 'ib' + (s.shieldsOn ? '' : ' off');
+  const nb = b.total || 0;
+  $('shieldCount').textContent = !s.shieldsOn ? 'Shield: down' : nb ? `Shield: ${fmt(nb)} ${nb === 1 ? 'tracker' : 'trackers'} blocked` : 'Shield: up';
+  $('shields').className = (s.shieldsOn ? '' : 'off') + (nb ? ' hits' : '');
   $('shields').style.display = /^https?:/.test(s.url || '') ? '' : 'none';
   $('zoom').style.display = s.zoom && s.zoom !== 100 ? 'flex' : 'none'; $('zoom').textContent = s.zoom + '%';
   const active = (s.downloads || []).filter((d) => d.state === 'downloading' || d.state === 'waiting_for_approval').length;
@@ -318,7 +332,7 @@ function render() {
   if ($('shieldsPanel').classList.contains('open')) renderShields();
   if ($('dlPanel').classList.contains('open')) renderDownloads();
   if ($('profPanel').classList.contains('open') && !$('newProf').classList.contains('on')) renderProfiles();
-  B.send('height', $('chrome').offsetHeight);
+  sendRect();
 }
 
 // ---- panels ----
@@ -337,7 +351,7 @@ function openPanel(id, anchor, align) {
 $('scrim').onmousedown = () => closePanels();
 // An extension pop-up is open (drawn by the main process above this toolbar): the clear backdrop catches outside clicks.
 B.on('extPopup', (on) => document.body.classList.toggle('overlay', !!on));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePanels(); if (document.body.classList.contains('finding')) B.send('findClose'); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeTide(); closePanels(); if (document.body.classList.contains('finding')) B.send('findClose'); } });
 
 function renderShields() {
   const s = S, b = s.blocked || {}, host = (() => { try { return new URL(s.url).hostname; } catch (_) { return ''; } })();
@@ -500,11 +514,10 @@ function showSugg(q) {
 function hideSugg() { if ($('sugg').classList.contains('open')) closePanels(); suggestions = []; sel = -1; }
 
 // ---- buttons ----
-$('newtab').onclick = () => B.send('newtab');
 $('wMin').onclick = () => B.send('win', 'min');
 $('wMax').onclick = () => B.send('win', 'max');
 $('wClose').onclick = () => B.send('win', 'close');
-$('tabrow').ondblclick = (e) => { if (e.target === $('tabrow') || e.target === $('driverSlot')) B.send('win', 'max'); };
+$('toolbar').ondblclick = (e) => { if (e.target === $('toolbar') || e.target.id === 'dragfill') B.send('win', 'max'); };
 $('take').onclick = () => B.send(S.control === 'human' ? 'handback' : 'takeover');
 $('back').onclick = () => B.send('back'); $('fwd').onclick = () => B.send('forward');
 $('reload').onclick = () => B.send(S.loading ? 'stop' : 'reload');
@@ -523,6 +536,371 @@ B.on('state', (s) => { S = s; render(); });
 B.on('focusUrl', () => { url.focus(); url.select(); });
 B.on('openFind', () => { document.body.classList.add('finding'); render(); $('findIn').focus(); $('findIn').select(); });
 B.on('closeFind', () => { document.body.classList.remove('finding'); render(); });
-new ResizeObserver(() => B.send('height', $('chrome').offsetHeight)).observe($('chrome'));
+new ResizeObserver(() => sendRect()).observe($('chrome'));
+window.addEventListener('resize', () => { sendRect(); renderRail(); });
+
+// ---- The Tide ----
+// The Tide: Bilby Browser's vertical wave rail, swells, tide chart, wave-switcher and split view.
+/* global $, B, S, esc, fav, prettyUrl, closePanels, ICONS */
+const RAIL_OPEN = 272, RAIL_SLIM = 64;
+const SWELL_COLORS = ['#2bb5f0', '#ff5fa2', '#f2b632', '#34d399', '#8b5cf6', '#ff9f1a', '#22d3ee'];
+let thumbs = {};                       // tab id -> picture, for crests and the tide chart
+let lastRect = '';
+let dragId = null;
+
+const railW = () => (S.rail === 'slim' ? RAIL_SLIM : RAIL_OPEN);
+function sendRect() {
+  const r = { x: railW(), y: $('chrome').offsetHeight };
+  const k = r.x + ',' + r.y;
+  document.documentElement.style.setProperty('--railw', r.x + 'px');
+  if (k !== lastRect) { lastRect = k; B.send('rect', r); }
+  placeDivider();
+}
+
+const tabsById = () => new Map((S.tabs || []).map((t) => [t.id, t]));
+function groups() {
+  const tabs = S.tabs || [];
+  const moored = tabs.filter((t) => t.pinned);
+  const swells = (S.swells || []).map((s) => ({ ...s, tabs: tabs.filter((t) => !t.pinned && t.swell === s.id) })).filter((s) => s.tabs.length || s.keep);
+  const shore = tabs.filter((t) => !t.pinned && !t.swell);
+  return { moored, swells, shore };
+}
+
+// Background waves recede: the longer since you rode one, the further it pulls back.
+function ages() {
+  const sorted = (S.tabs || []).slice().sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0));
+  const out = {}; const n = Math.max(1, sorted.length - 1);
+  sorted.forEach((t, i) => { out[t.id] = t.id === S.active ? 0 : Math.min(1, 0.25 + (i / n) * 0.75); });
+  return out;
+}
+
+function waveEl(t, age, swell) {
+  const d = document.createElement('div');
+  const split = S.split && (S.split.a === t.id || S.split.b === t.id);
+  d.className = 'wave' + (t.id === S.active ? ' on' : '') + (t.sleeping ? ' foam' : '') + (t.riding ? ' riding' : '') +
+    (t.private ? ' private' : '') + (split ? ' paired' : '') + (t.agent ? ' bilbys' : '');
+  d.style.setProperty('--age', age);
+  if (swell) d.style.setProperty('--sc', swell.color);
+  d.draggable = true; d.dataset.id = t.id;
+  const human = S.control === 'human';
+  const chip = t.agent && t.swell !== 'bilby' ? `<img class="chip" src="../assets/bilby-48.png" alt="" title="Bilby's wave">` : '';
+  const grab = t.agent && !S.mine ? (human ? `<button class="grab back" title="Give it back to Bilby">Hand back</button>`
+    : `<button class="grab" title="Take over this wave">Grab</button>`) : '';
+  d.title = (t.title || 'New tab') + (t.url ? '\n' + t.url : '') + (t.sleeping ? '\nAsleep: click to wake' : '') + (t.riding ? '\nBilby is riding this one' : '');
+  d.innerHTML = `<span class="fav">${fav(t)}</span>${chip}<span class="t">${esc(t.title || 'New tab')}</span>${grab}` +
+    `<svg class="edge" viewBox="0 0 200 16" preserveAspectRatio="none"><path d="M0 12 C24 12 34 4 60 5 S104 14 132 9 S176 2 200 3"/></svg>` +
+    `<button class="x" title="Close (Ctrl+W)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+  d.onmousedown = (e) => { if (e.button === 1) { e.preventDefault(); B.send('close', t.id); } };
+  d.onclick = (e) => {
+    if (e.target.closest('.x')) return B.send('close', t.id);
+    if (e.target.closest('.grab')) return B.send(e.target.closest('.back') ? 'handback' : 'takeTab', t.id);
+    B.send('switch', t.id);
+  };
+  d.oncontextmenu = (e) => { e.preventDefault(); waveMenu(t, e.clientX, e.clientY); };
+  // drag: top/bottom edge = move, middle = form or join a swell
+  d.ondragstart = (e) => { dragId = t.id; d.classList.add('lift'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(t.id)); };
+  d.ondragend = () => { dragId = null; d.classList.remove('lift'); clearDrop(); };
+  d.ondragover = (e) => {
+    if (dragId == null || dragId === t.id) return;
+    e.preventDefault(); e.stopPropagation(); clearDrop();
+    const r = d.getBoundingClientRect(), y = (e.clientY - r.top) / r.height;
+    d.classList.add(y < 0.28 ? 'drop-before' : y > 0.72 ? 'drop-after' : 'drop-merge');
+  };
+  d.ondragleave = () => d.classList.remove('drop-before', 'drop-after', 'drop-merge');
+  d.ondrop = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const id = dragId; const zone = d.classList.contains('drop-before') ? 'before' : d.classList.contains('drop-after') ? 'after' : 'merge';
+    clearDrop(); if (id == null || id === t.id) return;
+    if (zone === 'merge') {
+      if (t.pinned) B.send('move', { id, before: t.id, pinned: true, swell: null });
+      else if (t.swell) B.send('toSwell', { id, swell: t.swell });
+      else B.send('toSwell', { id, swell: 'new', with: t.id });
+    } else {
+      const order = visualIds();
+      const before = zone === 'before' ? t.id : order[order.indexOf(t.id) + 1] ?? null;
+      B.send('move', { id, before: before === id ? order[order.indexOf(t.id) + 2] ?? null : before, swell: t.swell || null, pinned: !!t.pinned });
+    }
+  };
+  if (t.riding) { const f = document.createDocumentFragment(); f.append(d); const r = document.createElement('div'); r.className = 'ridingnote'; r.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Bilby is riding this one'; f.append(r); return f; }
+  return d;
+}
+function clearDrop() { for (const x of document.querySelectorAll('.drop-before,.drop-after,.drop-merge,.drop-in')) x.classList.remove('drop-before', 'drop-after', 'drop-merge', 'drop-in'); }
+function visualIds() { const g = groups(); return [...g.moored, ...g.swells.flatMap((s) => s.tabs), ...g.shore].map((t) => t.id); }
+
+function dropZone(el, onDrop) {
+  el.ondragover = (e) => { if (dragId == null) return; e.preventDefault(); clearDrop(); el.classList.add('drop-in'); };
+  el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop-in'); };
+  el.ondrop = (e) => { e.preventDefault(); const id = dragId; clearDrop(); if (id != null) onDrop(id); };
+}
+
+function renderRail() {
+  document.body.classList.toggle('slim', S.rail === 'slim');
+  document.body.classList.toggle('light', S.theme === 'light');
+  const g = groups(), age = ages();
+  const moored = $('moored'); moored.textContent = '';
+  for (const t of g.moored) {
+    const b = document.createElement('button');
+    b.className = 'moor' + (t.id === S.active ? ' on' : '') + (t.sleeping ? ' foam' : '');
+    b.title = (t.title || t.url || 'Moored wave') + '\nMoored. Right-click to cast off';
+    b.innerHTML = fav(t); b.draggable = true;
+    b.onclick = () => B.send('switch', t.id);
+    b.oncontextmenu = (e) => { e.preventDefault(); waveMenu(t, e.clientX, e.clientY); };
+    b.ondragstart = () => { dragId = t.id; }; b.ondragend = () => { dragId = null; clearDrop(); };
+    moored.append(b);
+  }
+  moored.classList.toggle('empty', !g.moored.length);
+  dropZone(moored, (id) => B.send('move', { id, pinned: true, swell: null }));
+
+  const sea = $('sea'); sea.textContent = '';
+  for (const s of g.swells) {
+    const w = document.createElement('section');
+    const curl = '<svg class="curl" viewBox="0 0 40 24"><path d="M2 20c6 0 8-4 10-8 3-6 9-9 15-7 5 2 6 8 2 10-3 1-5-2-3-4"/></svg>';
+    w.className = 'swell' + (s.collapsed ? ' collapsed' : '') + (s.bilby ? ' bilby' : '') + (s.tabs.some((t) => t.id === S.active) ? ' has-on' : '');
+    w.style.setProperty('--sc', s.color);
+    const riding = s.tabs.some((t) => t.riding);
+    w.innerHTML = `<header class="crest">${s.bilby ? '<img class="chip lg" src="../assets/bilby-48.png" alt="">' : curl}
+      <span class="name">${esc(s.name)}</span>${riding ? '<span class="ride">riding</span>' : ''}<span class="n">${s.tabs.length}</span>
+      <svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></header>
+      <div class="peek"></div><div class="body"><div class="inner"></div></div>`;
+    const head = w.querySelector('.crest');
+    head.onclick = () => B.send('swell', { id: s.id, op: 'collapse' });
+    head.ondblclick = (e) => { e.preventDefault(); if (!s.bilby) renameSwell(s, head); };
+    head.oncontextmenu = (e) => { e.preventDefault(); swellMenu(s, e.clientX, e.clientY); };
+    dropZone(head, (id) => B.send('toSwell', { id, swell: s.id }));
+    const inner = w.querySelector('.inner');
+    for (const t of s.tabs) inner.append(waveEl(t, age[t.id], s));
+    if (!s.tabs.length) inner.innerHTML = '<div class="emptyswell">Drag waves here</div>';
+    if (s.collapsed) renderPeek(w.querySelector('.peek'), s);
+    sea.append(w);
+  }
+  const shore = document.createElement('section'); shore.className = 'shore';
+  if (g.swells.length && g.shore.length) shore.innerHTML = '<div class="shorelabel">Shore</div>';
+  for (const t of g.shore) shore.append(waveEl(t, age[t.id], null));
+  const add = document.createElement('button'); add.className = 'newwave'; add.title = 'New wave (Ctrl+T)';
+  add.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New wave</span>';
+  add.onclick = () => B.send('newtab');
+  shore.append(add);
+  dropZone(shore, (id) => B.send('move', { id, before: null, swell: null, pinned: false }));
+  sea.append(shore);
+  const on = sea.querySelector('.wave.on');
+  if (on && renderRail.lastActive !== S.active) { on.scrollIntoView({ block: 'nearest' }); renderRail.lastActive = S.active; }
+  $('splitBtn').classList.toggle('on', !!(S.split && (S.split.a === S.active || S.split.b === S.active)));
+  $('themeBtn').title = S.theme === 'light' ? 'Night swell (dark)' : 'Day swell (light)';
+  placeDivider();
+}
+
+// A collapsed swell shows a little stack of its pages.
+async function renderPeek(el, s) {
+  const ids = s.tabs.slice(0, 3).map((t) => t.id);
+  const missing = ids.filter((id) => !thumbs[id]);
+  if (missing.length) Object.assign(thumbs, await B.invoke('thumbs', missing) || {});
+  el.innerHTML = s.tabs.slice(0, 3).map((t, i) => `<div class="card" style="--i:${i}">${thumbs[t.id] ? `<img src="${thumbs[t.id]}" alt="">` : `<span>${fav(t)}${esc(t.title || '')}</span>`}</div>`).join('');
+  el.onclick = () => B.send('swell', { id: s.id, op: 'collapse', value: false });
+}
+
+function renameSwell(s, head) {
+  const n = head.querySelector('.name');
+  const inp = document.createElement('input'); inp.className = 'rename'; inp.value = s.name; inp.maxLength = 40;
+  n.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = (save) => { if (done) return; done = true; if (save && inp.value.trim()) B.send('swell', { id: s.id, op: 'rename', value: inp.value.trim() }); else renderRail(); };
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
+  inp.onblur = () => finish(true); inp.onclick = (e) => e.stopPropagation();
+}
+
+// ---- right-click menus ----
+function ctxMenu(items, x, y) {
+  closePanels();
+  const p = $('ctx');
+  p.innerHTML = items.map((it, i) => it === '-' ? '<div class="sep"></div>' : it.swatches
+    ? `<div class="swatches">${SWELL_COLORS.map((c) => `<i data-c="${c}" style="background:${c}"></i>`).join('')}</div>`
+    : `<div class="row" data-i="${i}"><span class="grow">${esc(it.label)}</span><span class="kbd">${esc(it.kbd || '')}</span></div>`).join('');
+  p.classList.add('open'); document.body.classList.add('overlay'); B.send('overlay', true);
+  p.style.left = Math.min(x, window.innerWidth - p.offsetWidth - 8) + 'px';
+  p.style.top = Math.min(y, window.innerHeight - p.offsetHeight - 8) + 'px';
+  for (const r of p.querySelectorAll('[data-i]')) r.onclick = () => { const it = items[Number(r.dataset.i)]; closePanels(); it.run(); };
+  const sw = items.find((it) => it.swatches);
+  for (const c of p.querySelectorAll('[data-c]')) c.onclick = () => { closePanels(); sw.swatches(c.dataset.c); };
+}
+function waveMenu(t, x, y) {
+  const swells = (S.swells || []).filter((s) => s.id !== t.swell);
+  const items = [
+    { label: t.pinned ? 'Cast off (unmoor)' : 'Moor this wave', kbd: 'Ctrl+Shift+M', run: () => B.send('pin', t.id) },
+    { label: t.id === S.active ? 'Ride side by side…' : 'Ride side by side with this one', kbd: 'Ctrl+Shift+S', run: () => (t.id === S.active ? B.send('split', null) : B.send('split', t.id)) },
+  ];
+  if (t.id !== S.active && !t.sleeping) items.push({ label: 'Let it sleep (foam)', run: () => B.send('sleepTab', t.id) });
+  items.push('-');
+  if (!t.pinned) {
+    items.push({ label: 'New swell from this wave', run: () => B.send('toSwell', { id: t.id, swell: 'new' }) });
+    for (const s of swells) items.push({ label: 'Move to ' + s.name, run: () => B.send('toSwell', { id: t.id, swell: s.id }) });
+    if (t.swell) items.push({ label: 'Back to the shore', run: () => B.send('move', { id: t.id, before: null, swell: null, pinned: false }) });
+  }
+  items.push('-', { label: 'Close wave', kbd: 'Ctrl+W', run: () => B.send('close', t.id) });
+  ctxMenu(items, x, y);
+}
+function swellMenu(s, x, y) {
+  if (s.bilby) return ctxMenu([{ label: s.collapsed ? 'Open swell' : 'Collapse swell', run: () => B.send('swell', { id: s.id, op: 'collapse' }) }], x, y);
+  ctxMenu([
+    { label: 'Rename', run: () => { const h = [...document.querySelectorAll('.swell')].find((w) => w.querySelector('.name') && w.querySelector('.name').textContent === s.name); if (h) renameSwell(s, h.querySelector('.crest')); } },
+    { swatches: (c) => B.send('swell', { id: s.id, op: 'color', value: c }) },
+    { label: s.collapsed ? 'Open swell' : 'Collapse swell', run: () => B.send('swell', { id: s.id, op: 'collapse' }) },
+    '-', { label: s.tabs && s.tabs.length ? 'Break up swell (keep waves)' : 'Remove swell', run: () => B.send('swell', { id: s.id, op: 'ungroup' }) },
+    { label: `Close all ${s.tabs ? s.tabs.length : ''} waves`, run: () => B.send('swell', { id: s.id, op: 'close' }) },
+  ], x, y);
+}
+
+// ---- split view divider ----
+function placeDivider() {
+  const dv = $('divider');
+  const on = S.split && (S.split.a === S.active || S.split.b === S.active);
+  dv.style.display = on ? 'block' : 'none';
+  if (!on) return;
+  const x = railW(), y = $('chrome').offsetHeight;
+  const spw = S.sidePanel ? Math.min(400, Math.max(260, Math.round((window.innerWidth - x) * 0.4))) : 0;
+  const w = window.innerWidth - x - spw, r = Math.min(0.85, Math.max(0.15, S.split.ratio || 0.5));
+  dv.style.left = (x + Math.round((w - 6) * r)) + 'px'; dv.style.top = y + 'px';
+  dv.dataset.x0 = x; dv.dataset.w = w;
+}
+$('divider').onmousedown = (e) => {
+  if (e.target.closest('.unsplit')) return;
+  e.preventDefault();
+  document.body.classList.add('overlay', 'dragging'); B.send('overlay', true);
+  const x0 = Number($('divider').dataset.x0), w = Number($('divider').dataset.w);
+  let last = 0;
+  const move = (ev) => {
+    const r = Math.min(0.85, Math.max(0.15, (ev.clientX - x0) / w));
+    $('divider').style.left = (x0 + Math.round((w - 6) * r)) + 'px';
+    if (Date.now() - last > 40) { last = Date.now(); B.send('splitRatio', r); }
+  };
+  const up = (ev) => { move(ev); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+    document.body.classList.remove('overlay', 'dragging'); B.send('overlay', false); };
+  window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+};
+$('divider').querySelector('.unsplit').onclick = () => B.send('unsplit');
+
+// ---- wave-switcher (Ctrl+K): fuzzy search across waves, history and bookmarks ----
+let swResults = [], swSel = 0;
+function fuzzy(q, s) {
+  s = (s || '').toLowerCase(); q = q.toLowerCase();
+  if (!q) return 1;
+  const at = s.indexOf(q);
+  if (at >= 0) return 100 - Math.min(at, 50) + (at === 0 ? 20 : 0);
+  let i = 0, score = 0, run = 0;
+  for (const c of s) { if (c === q[i]) { i++; run++; score += run; } else run = 0; if (i === q.length) return score; }
+  return 0;
+}
+function openSwitcher() {
+  closeTide(); closePanels();
+  const p = $('switcher');
+  p.classList.add('open'); document.body.classList.add('overlay'); B.send('overlay', true);
+  $('swIn').value = ''; swSel = 0; searchWaves(''); $('swIn').focus();
+}
+async function searchWaves(q) {
+  const swells = new Map((S.swells || []).map((s) => [s.id, s]));
+  const waves = (S.tabs || []).map((t) => ({ t, score: Math.max(fuzzy(q, t.title) * 1.2, fuzzy(q, t.url)) + (t.id === S.active ? -5 : 0) }))
+    .filter((x) => x.score > 0).sort((a, b) => b.score - a.score || (b.t.lastUsed || 0) - (a.t.lastUsed || 0)).slice(0, 12)
+    .map(({ t }) => ({ kind: 'wave', t, swell: swells.get(t.swell) }));
+  let more = [];
+  if (q.trim()) {
+    const open = new Set((S.tabs || []).map((t) => t.url));
+    more = ((await B.invoke('suggest', q.trim())) || []).filter((s) => !open.has(s.url)).slice(0, 8).map((s) => ({ kind: s.kind === 'bookmark' ? 'bookmark' : 'history', s }));
+    if ($('swIn').value !== q) return;            // a newer search is running
+  }
+  swResults = [...waves, ...more];
+  if (q.trim()) swResults.push({ kind: 'go', q: q.trim() });
+  swSel = Math.min(swSel, swResults.length - 1);
+  drawSwitcher();
+}
+function drawSwitcher() {
+  const list = $('swList');
+  list.innerHTML = swResults.map((r, i) => {
+    const cls = 'row' + (i === swSel ? ' sel' : '');
+    if (r.kind === 'wave') return `<div class="${cls}" data-i="${i}"><span class="fav">${fav(r.t)}</span><div class="grow one">${esc(r.t.title || 'New tab')} <span class="u">${esc(prettyUrl(r.t.url))}</span></div>
+      ${r.swell ? `<span class="tag" style="--sc:${r.swell.color}">${esc(r.swell.name)}</span>` : r.t.pinned ? '<span class="tag">moored</span>' : ''}${r.t.sleeping ? '<span class="tag foamtag">foam</span>' : ''}${i < 9 ? `<kbd>Ctrl ${i + 1}</kbd>` : ''}</div>`;
+    if (r.kind === 'go') return `<div class="${cls}" data-i="${i}"><svg viewBox="0 0 24 24">${ICONS.search}</svg><div class="grow one">${esc(r.q)} <span class="u">— ${/\s/.test(r.q) || !/\./.test(r.q) ? 'search the web' : 'go there'}</span></div></div>`;
+    return `<div class="${cls}" data-i="${i}">${r.s.icon ? `<img src="${esc(r.s.icon)}">` : `<svg viewBox="0 0 24 24">${ICONS.globe}</svg>`}<div class="grow one">${esc(r.s.title)} <span class="u">${esc(prettyUrl(r.s.url))}</span></div><span class="tag">${r.kind}</span></div>`;
+  }).join('') || '<div class="sub" style="padding:14px 18px">No waves match.</div>';
+  for (const row of list.querySelectorAll('[data-i]')) row.onmousedown = (e) => { e.preventDefault(); pickWave(Number(row.dataset.i)); };
+  const sel = list.querySelector('.sel'); if (sel) sel.scrollIntoView({ block: 'nearest' });
+}
+function pickWave(i) {
+  const r = swResults[i]; if (!r) return;
+  closePanels();
+  if (r.kind === 'wave') B.send('switch', r.t.id);
+  else if (r.kind === 'go') B.send('go', r.q);
+  else { B.send('newtab'); B.send('go', r.s.url); }
+}
+$('swIn').oninput = () => { swSel = 0; searchWaves($('swIn').value); };
+$('swIn').onkeydown = (e) => {
+  e.stopPropagation();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); swSel = (swSel + (e.key === 'ArrowDown' ? 1 : -1) + swResults.length) % Math.max(1, swResults.length); drawSwitcher(); }
+  else if (e.key === 'Enter') pickWave(swSel);
+  else if (e.ctrlKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); pickWave(Number(e.key) - 1); }
+  else if (e.key === 'Escape') closePanels();
+};
+
+// ---- tide chart: every swell as a crest across the top, its waves underneath ----
+async function openTide() {
+  closePanels();
+  document.body.classList.add('overlay', 'tiding'); B.send('overlay', true);
+  await B.invoke('snapActive');
+  Object.assign(thumbs, (await B.invoke('thumbs', (S.tabs || []).map((t) => t.id))) || {});
+  drawTide();
+}
+function closeTide() { if (!document.body.classList.contains('tiding')) return; document.body.classList.remove('tiding', 'overlay'); B.send('overlay', false); }
+function drawTide() {
+  const g = groups();
+  const sets = [...(g.moored.length ? [{ id: '_moored', name: 'Moored', color: '#f2b632', tabs: g.moored }] : []), ...g.swells,
+    ...(g.shore.length ? [{ id: '_shore', name: 'Shore', color: '#8a93a5', tabs: g.shore }] : [])];
+  const W = Math.max(600, window.innerWidth - 120), H = 120, n = Math.max(1, sets.length);
+  const total = sets.reduce((a, s) => a + s.tabs.length, 0) || 1;
+  let x = 0, crests = '', labels = '';
+  for (const s of sets) {
+    const w = Math.max(90, (W - 20) * (0.35 / n + 0.65 * s.tabs.length / total));
+    const amp = 26 + Math.min(60, s.tabs.length * 9);
+    const y0 = H - 10, top = y0 - amp;
+    const X = (u) => (x + u * w).toFixed(1), Y = (v) => (top + v * amp).toFixed(1);
+    crests += `<path class="crestpath" data-s="${s.id}" style="--sc:${s.color}" d="M${X(0)},${Y(1)} C${X(.22)},${Y(1)} ${X(.3)},${Y(.55)} ${X(.46)},${Y(.25)} C${X(.56)},${Y(.04)} ${X(.76)},${Y(-.03)} ${X(.88)},${Y(.12)} C${X(.96)},${Y(.22)} ${X(.94)},${Y(.38)} ${X(.84)},${Y(.38)} C${X(.77)},${Y(.38)} ${X(.75)},${Y(.28)} ${X(.79)},${Y(.22)} C${X(.69)},${Y(.27)} ${X(.65)},${Y(.48)} ${X(.71)},${Y(.72)} C${X(.75)},${Y(.88)} ${X(.86)},${Y(1)} ${X(1)},${Y(1)} Z"/>`;
+    labels += `<button class="crestlabel" data-s="${s.id}" style="left:${x + w * 0.5}px;top:${top - 30}px;--sc:${s.color}"><b>${esc(s.name)}</b> ${s.tabs.length}</button>`;
+    x += w;
+  }
+  { const w = 110, top = H - 60, X = (u) => (x + u * w).toFixed(1);
+    crests += `<path class="crestpath ghost" data-new="1" d="M${X(0)},${H - 10} C${X(.3)},${H - 10} ${X(.35)},${top} ${X(.6)},${top} C${X(.85)},${top} ${X(.9)},${top + 25} ${X(.75)},${top + 25} M${X(.6)},${top} C${X(.8)},${top + 30} ${X(.85)},${H - 10} ${X(1)},${H - 10}"/>`;
+    labels += `<button class="crestlabel ghost" data-new="1" style="left:${x + w * 0.5}px;top:${top - 30}px">+ New Swell</button>`; x += w; }
+  const scale = W / Math.max(W, x);
+  $('tide').innerHTML = `<div class="tidehead"><h2>Tide chart</h2><span class="sub">${(S.tabs || []).length} waves in ${g.swells.length} swell${g.swells.length === 1 ? '' : 's'} · click a crest to dive in · Esc to close</span></div>
+    <div class="tidewrap" style="width:${W}px;height:${H}px"><svg viewBox="0 0 ${Math.max(W, x)} ${H}" preserveAspectRatio="none" width="${W}" height="${H}">
+      <path class="sea" d="M0,${H - 10} Q${W / 4},${H - 2} ${W / 2},${H - 10} T${Math.max(W, x)},${H - 10} V${H} H0 Z"/>${crests}</svg>
+      <div style="position:absolute;inset:0;transform:scaleX(${scale});transform-origin:0 0">${labels}</div></div>
+    <div class="sets">${sets.map((s) => `<section class="set" id="set-${s.id}" style="--sc:${s.color}"><h3><i class="dot"></i>${esc(s.name)}</h3><div class="cards">${s.tabs.map((t) => `
+      <button class="tcard${t.id === S.active ? ' on' : ''}${t.sleeping ? ' foam' : ''}" data-t="${t.id}">
+        <div class="shot">${thumbs[t.id] ? `<img src="${thumbs[t.id]}" alt="">` : `<div class="noshot">${fav(t)}</div>`}${t.riding ? '<span class="ride">riding</span>' : ''}</div>
+        <div class="cap"><span class="fav">${fav(t)}</span><span class="one">${esc(t.title || 'New tab')}</span></div></button>`).join('')}</div></section>`).join('')}</div>`;
+  for (const c of $('tide').querySelectorAll('[data-t]')) c.onclick = () => { closeTide(); B.send('switch', Number(c.dataset.t)); };
+  for (const c of $('tide').querySelectorAll('[data-new]')) c.onclick = () => { B.send('newSwell'); setTimeout(drawTide, 150); };
+  for (const c of $('tide').querySelectorAll('[data-s]')) c.onclick = () => {
+    const el = $('set-' + c.dataset.s); if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  };
+}
+$('tide').onmousedown = (e) => { if (e.target === $('tide')) closeTide(); };
+
+// ---- rail buttons ----
+$('seek').onclick = openSwitcher;
+$('addWave').onclick = () => B.send('newtab');
+$('newWavePill').onclick = () => B.send('newtab');
+$('homeBtn').onclick = () => B.send('go', 'bilby://newtab');
+$('railMenu').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); ctxMenu([
+  { label: 'New swell', run: () => B.send('newSwell') },
+  { label: 'Tide chart', kbd: 'Ctrl+Shift+E', run: openTide },
+  { label: 'Find a wave', kbd: 'Ctrl+K', run: openSwitcher },
+  { label: S.rail === 'slim' ? 'Widen the rail' : 'Slim the rail', run: () => B.send('rail', S.rail === 'slim' ? 'open' : 'slim') },
+  { label: S.theme === 'light' ? 'Night swell (dark)' : 'Day swell (light)', run: () => B.send('theme', S.theme === 'light' ? 'dark' : 'light') },
+], r.left, r.bottom + 6); };
+$('tideBtn').onclick = openTide;
+$('splitBtn').onclick = () => B.send(S.split && (S.split.a === S.active || S.split.b === S.active) ? 'unsplit' : 'split', null);
+$('themeBtn').onclick = () => B.send('theme', S.theme === 'light' ? 'dark' : 'light');
+B.on('openOverlay', (name) => { if (name === 'switcher') openSwitcher(); else if (name === 'tide') (document.body.classList.contains('tiding') ? closeTide() : openTide()); });
+
 </script>
 </body></html>

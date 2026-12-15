@@ -453,6 +453,10 @@ function startApi(m, { version, headless }) {
     if (m.control === 'human' && !READ_ONLY.has(method) && method !== 'test.control') {
       throw new ApiError('paused', 'Wyatt has control of the browser. Wait for a "control" event (or poll browser.status) before acting.', 423);
     }
+    if (!READ_ONLY.has(method)) {           // The Tide: Bilby's wave shimmers while he's riding it
+      const rt = m.tabs.get(params && params.tab != null ? Number(params.tab) : m.active);
+      if (rt) { rt.agentAt = Date.now(); m.paintUi(); clearTimeout(m.rideTimer); m.rideTimer = setTimeout(() => m.paintUi(), 8100); }
+    }
     try {
       return await fn(params || {});
     } catch (e) {

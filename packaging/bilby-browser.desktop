@@ -2,7 +2,7 @@
 Type=Application
 Name=Bilby Browser
 GenericName=Web Browser
-Comment=Your Bilby Browser (Chromium): your sign-ins, your extensions
+Comment=Your Bilby Browser: The Tide, your sign-ins, Muse alongside
 Exec=/usr/bin/bilby-browser --mine %U
 Icon=bilby-browser
 Terminal=false
@@ -10,8 +10,12 @@ Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
 Keywords=bilby;browser;web;internet;
 StartupWMClass=BilbyBrowser
-Actions=new-private;
+Actions=new-private;chromium;
 
 [Desktop Action new-private]
 Name=New private tab
 Exec=/usr/bin/bilby-browser --mine --private
+
+[Desktop Action chromium]
+Name=Open the Chromium copy (Claude extension)
+Exec=/usr/bin/bilby-browser --mine --chromium

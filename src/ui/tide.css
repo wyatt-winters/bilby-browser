@@ -1,0 +1,241 @@
+/* The Tide — Bilby Browser's wave rail. Night in Neon District, with a warm day mode. */
+@font-face{font-family:"Rye";src:url(../assets/fonts/rye.woff2) format("woff2");font-display:block}
+@font-face{font-family:"InterB";src:url(../assets/fonts/inter-latin-400-normal.woff2) format("woff2");font-weight:400}
+@font-face{font-family:"InterB";src:url(../assets/fonts/inter-latin-600-normal.woff2) format("woff2");font-weight:600}
+@font-face{font-family:"InterB";src:url(../assets/fonts/inter-latin-700-normal.woff2) format("woff2");font-weight:700}
+:root{--railw:272px;--water:cubic-bezier(.22,1.2,.36,1);--glide:cubic-bezier(.2,.8,.2,1)}
+body.light{
+  --bg:#F4F7FB; --bar:#fbf7f1; --surface:#ffffff; --raise:#ffffff; --hover:#efe7da; --line:#0B122614; --line2:#0B122626;
+  --text:#0B1226; --muted:#5d6680; --dim:#97a0b5; --teal:#0aa7c9; --teal2:#0b84a0; --orange:#e9574a; --red:#e9574a; --neon:#e9574a; --sea:#efe4d2;
+}
+body.light #chrome{background:var(--bar)}
+
+/* ---- the rail ---- */
+#rail{position:fixed;left:0;top:0;bottom:0;width:var(--railw);display:flex;flex-direction:column;z-index:2;
+  background:linear-gradient(180deg,#0B1226 0%,#0a1022 55%,#070c1a 100%);border-right:1px solid var(--line);transition:width .35s var(--glide);overflow:hidden}
+body.light #rail{background:linear-gradient(180deg,#fbf3e6 0%,#f3e7d4 100%)}
+#rail::after{content:"";position:absolute;left:0;right:0;bottom:0;height:140px;pointer-events:none;opacity:.55;
+  background:radial-gradient(120% 70% at 60% 120%,#FF6B5E2e,transparent 60%),radial-gradient(90% 60% at 10% 110%,#2DE1FF2e,transparent 60%)}
+body.light #rail::after{background:radial-gradient(120% 70% at 50% 120%,#f2b63240,transparent 60%)}
+#railHead{display:flex;align-items:center;gap:10px;height:50px;padding:0 12px 0 14px;flex:none}
+body.frameless #railHead{-webkit-app-region:drag} body.frameless #railHead button{-webkit-app-region:no-drag}
+#logo{width:30px;height:30px;border-radius:9px;box-shadow:0 0 0 1px #ffffff1a,0 0 18px #2bb5f055}
+#word{font:22px/1 "Rye",serif;letter-spacing:.04em;background:linear-gradient(90deg,#7fe3ff,#ff8be8);-webkit-background-clip:text;background-clip:text;color:transparent;
+  text-shadow:0 0 18px #2bb5f022;white-space:nowrap;flex:1}
+body.light #word{background:linear-gradient(90deg,#0f6f9c,#b0306b);-webkit-background-clip:text;background-clip:text}
+.rb{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--muted);flex:none;transition:background .2s,color .2s,transform .3s var(--water)}
+.rb:hover{background:var(--hover);color:var(--text)} .rb:active{transform:scale(.92)} .rb.on{color:var(--teal);background:#2bb5f01c}
+#seek{display:flex;align-items:center;gap:8px;margin:2px 12px 10px;height:36px;padding:0 10px;border-radius:12px;background:#ffffff08;border:1px solid var(--line);
+  color:var(--muted);text-align:left;transition:border-color .2s,background .2s;flex:none}
+#seek:hover{border-color:#2bb5f066;background:#2bb5f00d;color:var(--text)} #seek span{flex:1;white-space:nowrap}
+body.light #seek{background:#ffffffaa}
+kbd{font:600 10.5px/1 "InterB",system-ui;color:var(--dim);border:1px solid var(--line2);border-radius:5px;padding:3px 5px}
+
+#moored{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px;flex:none;min-height:8px;border-radius:12px;transition:background .2s}
+#moored.empty{padding-bottom:4px}
+.moor{width:38px;height:34px;border-radius:10px;display:grid;place-items:center;background:#ffffff0a;border:1px solid var(--line);transition:all .3s var(--water)}
+.moor:hover{transform:translateY(-2px);background:var(--hover)} .moor.on{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal) inset,0 0 16px #2bb5f040}
+.moor img{width:16px;height:16px;border-radius:3px} .moor.foam{opacity:.45}
+
+#sea{flex:1;overflow-y:auto;overflow-x:hidden;padding:2px 8px 10px;scrollbar-width:thin;scrollbar-color:#ffffff18 transparent}
+.swell{--sc:#2bb5f0;margin:4px 0 8px;border-radius:14px;position:relative;transition:background .3s}
+.swell::before{content:"";position:absolute;left:3px;top:36px;bottom:6px;width:2px;border-radius:2px;background:linear-gradient(var(--sc),transparent);opacity:.55}
+.swell.collapsed::before{display:none}
+.crest{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px 0 9px;border-radius:10px;cursor:pointer;color:var(--muted);transition:background .2s}
+.crest:hover{background:#ffffff08;color:var(--text)}
+.crest .dot,.set h3 .dot{width:10px;height:10px;border-radius:50%;background:var(--sc);box-shadow:0 0 10px var(--sc);flex:none}
+.crest .name{flex:1;font:15px/1 "Rye",serif;letter-spacing:.03em;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crest .n{font:600 11px/1 "InterB";color:var(--dim);background:#ffffff0a;border-radius:8px;padding:3px 6px}
+.crest .chev{width:14px;height:14px;transition:transform .35s var(--water)}
+.swell.collapsed .chev{transform:rotate(-90deg)}
+.crest .rename{flex:1;min-width:0;height:24px;border-radius:7px;border:1px solid #2bb5f088;background:var(--bg);color:var(--text);padding:0 8px;font:14px "Rye",serif;outline:none}
+.body{display:grid;grid-template-rows:1fr;transition:grid-template-rows .4s var(--glide),opacity .3s}
+.body .inner{overflow:hidden;padding-left:8px}
+.swell.collapsed .body{grid-template-rows:0fr;opacity:0}
+.peek{display:none;position:relative;height:58px;margin:2px 10px 6px 18px;cursor:pointer}
+.swell.collapsed .peek{display:block}
+.peek .card{position:absolute;left:calc(var(--i) * 14px);top:calc(var(--i) * 4px);width:calc(100% - 28px);height:50px;border-radius:9px;overflow:hidden;
+  background:var(--raise);border:1px solid var(--line2);box-shadow:0 6px 16px #0007;transform:rotate(calc(var(--i) * 1.2deg));transition:transform .4s var(--water);z-index:calc(3 - var(--i))}
+.peek:hover .card{transform:translateY(calc(var(--i) * -3px)) rotate(calc(var(--i) * 2.5deg))}
+.peek .card img{width:100%;height:100%;object-fit:cover;object-position:top}
+.peek .card span{display:flex;gap:6px;align-items:center;padding:8px;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.peek .card span img{width:14px;height:14px}
+.swell.bilby .crest .name{background:linear-gradient(90deg,#e2c6ff,#FF6B5E);-webkit-background-clip:text;background-clip:text;color:transparent}
+.chip{width:18px;height:18px;border-radius:50%;flex:none;box-shadow:0 0 0 1.5px #2bb5f0}
+.chip.lg{width:20px;height:20px}
+
+/* waves */
+.wave{--sc:#2bb5f0;--age:0;position:relative;display:flex;align-items:center;gap:9px;height:40px;margin:3px 0;padding:0 6px 0 11px;border-radius:12px;
+  color:var(--muted);cursor:default;overflow:hidden;
+  opacity:calc(1 - var(--age) * .42);transform:translateX(calc(var(--age) * 5px)) scale(calc(1 - var(--age) * .015));
+  transition:opacity .5s var(--glide),transform .5s var(--water),background .25s,color .25s,box-shadow .3s}
+.wave:hover{opacity:1;transform:translateX(0);background:#ffffff0a;color:var(--text)}
+.wave.on{opacity:1;transform:none;color:var(--text);
+  background:linear-gradient(100deg,color-mix(in srgb,var(--sc) 30%,transparent),color-mix(in srgb,var(--sc) 8%,transparent) 70%);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sc) 45%,transparent),0 6px 24px -8px color-mix(in srgb,var(--sc) 60%,transparent)}
+.wave.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--sc);box-shadow:0 0 12px var(--sc)}
+body.light .wave.on{background:linear-gradient(100deg,color-mix(in srgb,var(--sc) 22%,#fff),#fff8 70%)}
+.wave .fav{width:18px;height:18px;display:grid;place-items:center;flex:none}
+.wave .fav img{width:16px;height:16px;border-radius:4px}
+.wave .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;mask-image:linear-gradient(90deg,#000 82%,transparent);font-size:13px}
+.wave .x{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;opacity:0;flex:none;transition:opacity .15s}
+.wave:hover .x,.wave.on .x{opacity:.75} .wave .x:hover{background:var(--hover);opacity:1} .wave .x svg{width:12px;height:12px}
+.wave.paired .fav::after{content:"";position:absolute;left:4px;bottom:6px;width:6px;height:6px;border-radius:2px;background:var(--gold)}
+/* foam: asleep, weightless, wakes on click */
+.wave.foam{opacity:.38;background-image:radial-gradient(#ffffff14 1px,transparent 1.2px);background-size:7px 7px}
+.wave.foam .t{font-style:italic}
+.wave.foam:hover{opacity:.85}
+/* Bilby is riding this one */
+.wave.riding::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(105deg,transparent 30%,#7fe3ff40 45%,#ff8be838 55%,transparent 70%);background-size:250% 100%;animation:shimmer 2.2s linear infinite}
+@keyframes shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+.ride{font:700 9.5px/1 "InterB";text-transform:uppercase;letter-spacing:.08em;color:#7fe3ff;background:#2bb5f022;border-radius:6px;padding:3px 5px;flex:none}
+.grab{display:none;height:22px;padding:0 8px;border-radius:11px;font:700 11px/1 "InterB";background:var(--orange);color:#2a1300;flex:none}
+.grab.back{background:var(--teal);color:#04223a}
+.wave:hover .grab,.wave.riding .grab{display:block}
+.wave.lift{opacity:.4}
+.drop-before{box-shadow:inset 0 2px 0 var(--teal)!important} .drop-after{box-shadow:inset 0 -2px 0 var(--teal)!important}
+.drop-merge{background:#2bb5f022!important;box-shadow:inset 0 0 0 1.5px var(--teal)!important}
+.drop-in{background:#2bb5f012;box-shadow:inset 0 0 0 1.5px #2bb5f066;border-radius:12px}
+.shore{padding:2px 0 40px;border-radius:12px;min-height:60px}
+.shorelabel{font:12px/1 "Rye",serif;color:var(--dim);letter-spacing:.08em;padding:10px 10px 4px}
+.newwave{display:flex;align-items:center;gap:9px;width:100%;height:36px;margin-top:4px;padding:0 11px;border-radius:12px;color:var(--dim);transition:background .2s,color .2s}
+.newwave:hover{background:#ffffff08;color:var(--text)}
+#railFoot{display:flex;align-items:center;gap:4px;padding:8px 10px 10px;border-top:1px solid var(--line);flex:none;position:relative;z-index:1}
+#railFoot .grow{flex:1}
+
+/* slim rail: just the crests and favicons */
+body.slim #word,body.slim #seek span,body.slim #seek kbd,body.slim .wave .t,body.slim .wave .x,body.slim .wave .ride,body.slim .wave .grab,
+body.slim .crest .name,body.slim .crest .n,body.slim .crest .chev,body.slim .crest .ride,body.slim .newwave span,body.slim .shorelabel,body.slim .peek,body.slim #railFoot .hide-slim{display:none}
+body.slim #seek{margin:2px 10px 10px;justify-content:center;padding:0}
+body.slim #railHead{padding:0 0 0 17px} body.slim #railHead #slimBtn{display:none}
+body.slim .wave{padding:0;justify-content:center} body.slim .wave .chip{display:none}
+body.slim .crest{justify-content:center;padding:0} body.slim .body .inner{padding-left:0}
+body.slim .swell.collapsed .body{grid-template-rows:1fr;opacity:1}
+body.slim .swell::before{left:0;top:30px}
+body.slim #moored{justify-content:center} body.slim .newwave{justify-content:center;padding:0}
+body.slim #railFoot{flex-direction:column}
+
+/* split view divider */
+#divider{position:fixed;width:6px;bottom:0;display:none;z-index:2;cursor:col-resize;background:var(--bg)}
+#divider::before{content:"";position:absolute;left:2px;top:40%;height:60px;width:2px;border-radius:2px;background:var(--line2);transition:background .2s}
+#divider:hover::before,body.dragging #divider::before{background:var(--teal);box-shadow:0 0 10px var(--teal)}
+#divider .unsplit{position:absolute;left:-9px;top:calc(40% - 30px);width:24px;height:24px;border-radius:50%;background:var(--raise);border:1px solid var(--line2);
+  display:grid;place-items:center;color:var(--muted);opacity:0;transition:opacity .2s}
+#divider:hover .unsplit{opacity:1} #divider .unsplit svg{width:11px;height:11px}
+body.dragging,body.dragging *{cursor:col-resize!important}
+body.dragging #scrim{display:block}
+
+/* context menu, switcher */
+#ctx{width:250px;padding:6px 0}
+.swatches{display:flex;gap:8px;padding:8px 16px}
+.swatches i{width:18px;height:18px;border-radius:50%;cursor:pointer;transition:transform .25s var(--water)} .swatches i:hover{transform:scale(1.25)}
+#switcher{left:50%;top:70px;width:min(640px,calc(100vw - 80px));transform:translateX(-50%);animation:rise .22s var(--water);padding-bottom:8px}
+@keyframes rise{from{opacity:0;transform:translate(-50%,10px) scale(.98)}}
+.swhead{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.swhead img{width:22px;height:22px;border-radius:6px}
+#swIn{flex:1;background:none;border:0;outline:0;color:var(--text);font:17px "InterB",system-ui}
+#swList{max-height:min(460px,60vh);overflow:auto;padding-top:6px}
+#swList .row{padding:8px 18px}
+#swList .row img,#swList .row .fav img{width:16px;height:16px;border-radius:3px}
+#swList .u{color:var(--dim);font-size:12px;margin-left:6px}
+.tag{--sc:var(--muted);font:600 10.5px/1 "InterB";padding:4px 7px;border-radius:7px;color:var(--sc);background:color-mix(in srgb,var(--sc) 16%,transparent);white-space:nowrap}
+.foamtag{color:var(--dim)}
+
+/* tide chart */
+#tide{position:fixed;inset:0;z-index:4;display:none;overflow-y:auto;overflow-x:hidden;padding:36px 60px 60px;
+  background:radial-gradient(120% 80% at 50% 0%,#14205acc,#050913f2 70%);backdrop-filter:blur(10px)}
+body.light #tide{background:radial-gradient(120% 80% at 50% 0%,#fff6e8ee,#efe2cdf5 70%)}
+body.tiding #tide{display:block;animation:swellin .35s var(--glide)}
+@keyframes swellin{from{opacity:0;transform:translateY(14px)}}
+.tidehead{display:flex;align-items:baseline;gap:16px;margin-bottom:56px}
+.tidehead h2{font:34px/1 "Rye",serif;background:linear-gradient(90deg,#2DE1FF,#FF6B5E);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tidewrap{position:relative;margin-bottom:28px}
+.tidewrap svg{overflow:visible;display:block;width:100%;height:100%;stroke-width:2}
+.sea{fill:#2bb5f014}
+.crestpath{fill:color-mix(in srgb,var(--sc) 26%,transparent);stroke:var(--sc);stroke-width:2;cursor:pointer;filter:drop-shadow(0 0 10px var(--sc));
+  transform-origin:center bottom;transform-box:fill-box;animation:bob 4s ease-in-out infinite;transition:fill .2s}
+.crestpath:nth-child(2n){animation-delay:-1.3s} .crestpath:nth-child(3n){animation-delay:-2.6s}
+.crestpath:hover{fill:color-mix(in srgb,var(--sc) 45%,transparent)}
+@keyframes bob{50%{transform:scaleY(1.06)}}
+.crestlabel{position:absolute;transform:translateX(-50%);white-space:nowrap;padding:5px 10px;border-radius:12px;background:#0b1226cc;border:1px solid color-mix(in srgb,var(--sc) 50%,transparent);color:var(--text);font-size:12px}
+.crestlabel b{font:14px "Rye",serif;color:var(--sc);margin-right:4px}
+body.light .crestlabel{background:#fffaf2e6}
+.set{margin:0 0 26px;padding:14px;border-radius:16px;transition:background .5s}
+.set.flash{animation:flash 1.2s}
+@keyframes flash{20%{background:color-mix(in srgb,var(--sc) 18%,transparent)}}
+.set h3{display:flex;align-items:center;gap:10px;font:20px "Rye",serif;margin-bottom:12px;color:var(--text)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.tcard{text-align:left;border-radius:14px;overflow:hidden;background:var(--surface);border:1px solid var(--line2);transition:transform .35s var(--water),box-shadow .3s,border-color .2s}
+.tcard:hover{transform:translateY(-4px);border-color:var(--sc);box-shadow:0 14px 34px -12px var(--sc)}
+.tcard.on{border-color:var(--sc);box-shadow:0 0 0 1px var(--sc)}
+.tcard.foam{opacity:.55}
+.tcard .shot{position:relative;height:118px;background:var(--bg);overflow:hidden}
+.tcard .shot img{width:100%;height:100%;object-fit:cover;object-position:top}
+.tcard .shot .ride{position:absolute;right:8px;top:8px}
+.noshot{height:100%;display:grid;place-items:center;opacity:.5} .noshot img,.noshot svg{width:28px;height:28px}
+.tcard .cap{display:flex;align-items:center;gap:8px;padding:9px 11px;font-size:12.5px;color:var(--text)}
+.tcard .cap .fav img{width:14px;height:14px} .tcard .one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dragfill{flex:0 0 10px;align-self:stretch}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.sea{stroke:none}
+body.light .moor{background:#fff;border-color:var(--line2)}
+body.light .swell.bilby .crest .name{background:linear-gradient(90deg,#0b6f9c,#1590c9);-webkit-background-clip:text;background-clip:text}
+body.light #take{background:#fff;color:var(--text)}
+body.light .ride{color:#0b6f9c;background:#0f8fc71c}
+body.light .crest .n{background:#5a3b1a10}
+body.light .wave.foam{background-image:radial-gradient(#5a3b1a1c 1px,transparent 1.2px)}
+
+/* ---- concept sheet: tokens, wave edges, crests ---- */
+#word{font:20px/1 "Rye",serif;background:none;color:var(--text);-webkit-background-clip:initial;background-clip:initial;text-shadow:0 0 16px #2DE1FF33}
+body.light #word{color:var(--text);background:none}
+.wavemark,.curl{width:30px;height:20px;fill:none;stroke:var(--cyan,#2DE1FF);stroke-width:2.2;filter:drop-shadow(0 0 6px #2DE1FF88);flex:none}
+.curl{width:24px;height:16px;stroke:var(--sc);filter:drop-shadow(0 0 5px var(--sc))}
+.raillabel{font:600 11px/1 "InterB";letter-spacing:.14em;text-transform:uppercase;color:var(--dim);padding:6px 16px 8px}
+#railHead{gap:4px} #railHead #word{margin-left:6px}
+#seek{display:grid;width:30px;height:30px;margin:0;padding:0;border:0;background:none;border-radius:var(--r1)}
+.rb{border-radius:var(--r1)}
+.wave{height:42px;border-radius:var(--r2);margin:5px 0;border:1px solid transparent}
+.wave .edge{position:absolute;left:0;right:0;bottom:0;width:100%;height:14px;fill:none;stroke:var(--sc);stroke-width:1.6;opacity:.18;pointer-events:none;
+  vector-effect:non-scaling-stroke;transition:opacity .4s}
+.wave .edge path{vector-effect:non-scaling-stroke}
+.wave:hover .edge{opacity:.4}
+.wave.on{border-color:color-mix(in srgb,var(--sc) 70%,transparent);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--sc) 20%,#0B1226),color-mix(in srgb,var(--sc) 8%,#0B1226));
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--sc) 25%,transparent),0 8px 28px -10px var(--sc),inset 0 1px 0 #ffffff14}
+.wave.on::before{display:none}
+.wave.on .edge{opacity:1;filter:drop-shadow(0 0 4px var(--sc));stroke-width:2}
+body.light .wave.on{background:linear-gradient(180deg,color-mix(in srgb,var(--sc) 16%,#fff),#fff)}
+.ridingnote{display:flex;align-items:center;gap:8px;margin:2px 4px 6px 14px;height:32px;padding:0 12px;border-radius:var(--r2);font-size:12.5px;color:var(--text);
+  border:1px solid #2DE1FF55;background:linear-gradient(90deg,#2DE1FF1c,#FF6B5E14);position:relative;overflow:hidden}
+.ridingnote svg{width:14px;height:14px;color:#2DE1FF;fill:#2DE1FF33}
+.ridingnote::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,#2DE1FF30 45%,#FF6B5E2a 55%,transparent 70%);background-size:250% 100%;animation:shimmer 2.4s linear infinite}
+body.slim .ridingnote{display:none}
+.emptyswell{margin:4px 0 8px 6px;height:36px;border-radius:var(--r2);border:1px dashed var(--line2);display:grid;place-items:center;color:var(--dim);font-size:12px}
+.crest .name{font-size:15px}
+#railFoot{padding:10px 10px 12px;gap:2px}
+#newWavePill{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px 0 12px;border-radius:var(--r2);background:#ffffff08;border:1px solid var(--line2);color:var(--text);font-size:12.5px;transition:all .25s var(--water)}
+#newWavePill svg{width:14px;height:14px} #newWavePill:hover{border-color:#2DE1FF88;box-shadow:0 0 16px #2DE1FF33}
+body.slim #newWavePill span,body.slim .raillabel{display:none} body.slim #railHead #addWave,body.slim #railHead #seek,body.slim #railHead #railMenu{display:none}
+body.slim #railHead{padding:0;justify-content:center} body.slim .wavemark{margin:0}
+/* toolbar: shield readout + Pause Muse */
+#omni{border-radius:var(--r2);height:38px;background:#ffffff06;border-color:var(--line2)}
+#shields{display:flex;align-items:center;gap:7px;height:28px;padding:0 10px 0 8px;margin-right:6px;border-radius:var(--r1);color:var(--teal);background:#2DE1FF12;white-space:nowrap;flex:none}
+#shields b{font:600 12.5px/1 "InterB";color:var(--text)} #shields.off{color:var(--dim);background:#ffffff08} #shields.off b{color:var(--muted)}
+#shields:hover{background:#2DE1FF22}
+#shields+#lock{border-left:1px solid var(--line2);border-radius:0;padding-left:8px;width:auto}
+#take{display:flex;align-items:center;gap:7px;height:32px;padding:0 14px 0 11px;border-radius:var(--r1);background:#FF6B5E1a;border:1px solid #FF6B5E66;color:#ffd8d3;font-weight:600}
+#take svg{width:14px;height:14px;color:var(--coral,#FF6B5E);stroke-width:2.6}
+#take:hover{background:#FF6B5E2e}
+body.human #take{background:#2DE1FF1a;border-color:#2DE1FF77;color:#d6f8ff} body.human #take svg{color:#2DE1FF;fill:#2DE1FF}
+body.light #take{color:var(--text)}
+#pill{background:#2DE1FF14;color:var(--teal)}
+.panel{border-radius:var(--r2)}
+#switcher{border-radius:var(--r3)}
+.swfoot{display:flex;justify-content:center;gap:28px;padding:10px 0 2px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;margin-top:6px}
+#swList kbd{margin-left:6px}
+/* tide chart crests */
+.crestpath{fill:url(#none);fill:color-mix(in srgb,var(--sc) 22%,transparent);stroke-width:2.4}
+.crestpath.ghost{fill:none;stroke:var(--dim);stroke-dasharray:5 5;filter:none;animation:none}
+.crestlabel.ghost{border-style:dashed;color:var(--muted);--sc:var(--dim)}
+.tcard{border-radius:var(--r2)} .set{border-radius:var(--r3)}

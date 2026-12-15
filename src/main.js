@@ -39,7 +39,7 @@ app.commandLine.appendSwitch('disable-features', 'AutofillServerCommunication,Op
 app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer,VaapiVideoDecoder,VaapiVideoDecodeLinuxGL,VaapiIgnoreDriverChecks,VaapiVideoEncoder');
 app.setName(MINE ? 'Bilby Browser' : 'Bilby Browser (Muse)');
 app.setPath('userData', config.paths.data);
-protocol.registerSchemesAsPrivileged([{ scheme: 'bilby', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'bilby', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 function log(msg) { process.stdout.write(`[bilby-browser] ${msg}\n`); }
 const isInternal = (u) => /^bilby:/i.test(u || '');
@@ -66,6 +66,10 @@ class Manager {
     this.approvals = new Approvals(() => this.win, (p) => { this.waitingFor = p ? (WAIT[p.kind] || p.kind) : null; this.paintUi(); this.event('approval', p); });
     this.sessionsReady = new Set();
     this.chromeHeight = 88;
+    this.rect = { x: 0, y: 88 };            // where pages go: right of The Tide rail, under the toolbar
+    this.swells = [];                       // tab sets: { id, name, color, collapsed }
+    this.split = null;                      // { a, b, ratio }: two waves side by side
+    this.tide = { theme: 'dark', rail: 'open' };
     this.overlay = false;
     this.findOpen = false;
     this.find = null;
@@ -103,7 +107,7 @@ class Manager {
     // needs the extensions library, so that preload isn't sandboxed (context isolation stays on).
     this.ui = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'ui/preload.js'), contextIsolation: true, sandbox: !MINE,
       additionalArguments: MINE ? ['--bilby-mine', `--bilby-partition=${partition(this.settings().defaultProfile)}`] : [] } });
-    this.ui.setBackgroundColor('#12151b');
+    this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
     this.ui.webContents.loadFile(path.join(__dirname, 'ui/chrome.html'));
     this.ui.webContents.on('did-finish-load', () => this.paintUi());
@@ -129,29 +133,67 @@ class Manager {
     if (!this.win) return;
     if (this.extPopup) this.extPopup.place();
     const b = this.win.getContentBounds();
-    const h = this.chromeHeight;
-    this.ui.setBounds({ x: 0, y: 0, width: b.width, height: this.overlay ? b.height : h });
-    const t = this.tabs.get(this.active);
-    const spw = this.sidePanel ? Math.min(SIDE_PANEL_WIDTH, Math.max(260, Math.round(b.width * 0.4))) : 0;
-    if (t && !t.sleeping) t.view.setBounds({ x: 0, y: h, width: Math.max(200, b.width - spw), height: Math.max(100, b.height - h) });
-    if (this.sidePanel) this.sidePanel.view.setBounds({ x: b.width - spw + 1, y: h, width: spw - 1, height: Math.max(100, b.height - h) });
+    const { x, y } = this.rect;
+    // The toolbar and The Tide rail are one view that fills the window; pages sit on top of it in the content area.
+    this.ui.setBounds({ x: 0, y: 0, width: b.width, height: b.height });
+    const spw = this.sidePanel ? Math.min(SIDE_PANEL_WIDTH, Math.max(260, Math.round((b.width - x) * 0.4))) : 0;
+    const w = Math.max(200, b.width - x - spw), h = Math.max(100, b.height - y);
+    const vis = this.visibleTabs();
+    if (vis.length === 2) {
+      const r = Math.min(0.85, Math.max(0.15, this.split.ratio || 0.5)), gap = 6;
+      const lw = Math.round((w - gap) * r);
+      if (!vis[0].sleeping) vis[0].view.setBounds({ x, y, width: lw, height: h });
+      if (!vis[1].sleeping) vis[1].view.setBounds({ x: x + lw + gap, y, width: w - lw - gap, height: h });
+    } else if (vis[0] && !vis[0].sleeping) vis[0].view.setBounds({ x, y, width: w, height: h });
+    if (this.sidePanel) this.sidePanel.view.setBounds({ x: b.width - spw + 1, y, width: spw - 1, height: h });
   }
 
-  raiseUi() { if (this.win) this.win.contentView.addChildView(this.ui); }     // toolbar stays above the page
+  // The waves on screen: the active one, plus its partner in split view.
+  visibleTabs() {
+    const a = this.tabs.get(this.active);
+    if (!a) return [];
+    const sp = this.split;
+    if (sp && (sp.a === a.id || sp.b === a.id) && this.tabs.get(sp.a) && this.tabs.get(sp.b)) return [this.tabs.get(sp.a), this.tabs.get(sp.b)];
+    return [a];
+  }
+
+  // Stacking: pages above the toolbar view, except while a menu or overlay is open (then the toolbar view is on top,
+  // see-through where it has nothing to draw).
+  stack() {
+    if (!this.win) return;
+    const cv = this.win.contentView;
+    if (this.overlay) { cv.addChildView(this.ui); if (this.extPopup) cv.addChildView(this.extPopup.view); return; }
+    cv.addChildView(this.ui);
+    for (const t of this.visibleTabs()) if (!t.sleeping) cv.addChildView(t.view);
+    if (this.sidePanel) cv.addChildView(this.sidePanel.view);
+    if (this.extPopup) cv.addChildView(this.extPopup.view);
+  }
+
+  raiseUi() { this.stack(); }
 
   showTab(tab) {
-    for (const t of this.tabs.values()) if (t !== tab && !t.sleeping) this.detachView(t);
-    if (tab.sleeping) tab.wake();
+    const prev = this.tabs.get(this.active);
+    if (prev && prev !== tab) this.snapshot(prev);
+    if (this.split && tab.id !== this.split.a && tab.id !== this.split.b && prev && (prev.id === this.split.a || prev.id === this.split.b)) {
+      // leaving the split pair keeps the pair for later; nothing to do
+    }
+    this.active = tab.id;
+    const vis = this.visibleTabs();
+    for (const t of this.tabs.values()) if (!vis.includes(t) && !t.sleeping) this.detachView(t);
+    for (const t of vis) if (t.sleeping) t.wake();
     if (this.extPopup) this.closeExtPopup();
     if (tab.extensible) { try { this.ext.get(tab.profile).extensions.selectTab(tab.wc); } catch (_) { /* not tracked */ } }
-    this.win.contentView.addChildView(tab.view);
-    if (this.sidePanel) this.win.contentView.addChildView(this.sidePanel.view);   // the panel stays across tabs, like Chrome
-    this.raiseUi();
-    this.active = tab.id;
+    this.stack();
     tab.lastUsed = Date.now();
     if (this.findOpen) this.closeFind();
     this.layout();
     this.paintUi();
+  }
+
+  // A small picture of a wave for the tide chart and collapsed swells (taken when you leave it).
+  snapshot(t) {
+    if (!t || t.sleeping || t.wc.isDestroyed()) return;
+    t.wc.capturePage().then((img) => { if (!img.isEmpty()) { t.thumb = 'data:image/jpeg;base64,' + img.resize({ width: 320 }).toJPEG(62).toString('base64'); } }).catch(() => {});
   }
 
   detachView(tab) {
@@ -161,7 +203,9 @@ class Manager {
   tabState(t) {
     const url = t.sleeping || t.pendingUrl ? (t.pendingUrl || t.lastUrl) : (t.wc.getURL() || t.lastUrl);
     return { id: t.id, title: t.sleeping ? t.lastTitle : (t.wc.getTitle() || t.lastTitle || ''), url, favicon: isInternal(url) ? 'bilby' : t.favicon,
-      loading: !t.sleeping && t.wc.isLoading(), sleeping: t.sleeping, profile: t.profile, private: t.profile === PRIVATE, agent: !!t.byAgent };
+      loading: !t.sleeping && t.wc.isLoading(), sleeping: t.sleeping, profile: t.profile, private: t.profile === PRIVATE, agent: !!t.byAgent,
+      pinned: !!t.pinned, swell: this.swellOf(t), lastUsed: t.lastUsed || 0, thumb: !!t.thumb,
+      riding: !!t.byAgent && this.control === 'agent' && Date.now() - (t.agentAt || 0) < 8000 };
   }
 
   paintUi() {
@@ -195,6 +239,7 @@ class Manager {
       frameless: this.frameless, maximized: !!(this.win && this.win.isMaximized()), focused: !!(this.win && this.win.isFocused()),
       extensions: !!(a && a.extensible), partition: a ? partition(a.profile) : "", profile: a ? a.profile : this.settings().defaultProfile,
       profiles: this.profileState(), sidePanel: this.sidePanel ? this.sidePanel.name : null,
+      swells: this.swellList(), split: this.split, theme: this.tide.theme, rail: this.tide.rail,
     });
   }
 
@@ -205,9 +250,23 @@ class Manager {
     const steer = ['go', 'openbg', 'back', 'forward', 'reload', 'stop', 'newtab', 'private', 'close', 'switch', 'reopen', 'devtools', 'profileOpen', 'profileAdd', 'googleSignIn', 'googleManage'];
     if (steer.includes(cmd) && this.control !== 'human') this.setControl('human');
     switch (cmd) {
-      case 'height': if (Number(arg) > 40 && Number(arg) !== this.chromeHeight) { this.chromeHeight = Number(arg); this.layout(); } break;
+      case 'height': if (Number(arg) > 40 && Number(arg) !== this.chromeHeight) { this.chromeHeight = Number(arg); this.rect = { x: this.rect.x, y: this.chromeHeight }; this.layout(); } break;
+      case 'rect': if (arg && Number(arg.y) > 30) { const r = { x: Math.max(0, Math.round(Number(arg.x) || 0)), y: Math.round(Number(arg.y)) };
+        if (r.x !== this.rect.x || r.y !== this.rect.y) { this.rect = r; this.chromeHeight = r.y; this.layout(); } } break;
+      case 'pin': { const x = this.tabs.get(Number(arg)); if (x) { x.pinned = !x.pinned; this.save(); this.paintUi(); } break; }
+      case 'toSwell': this.toSwell(arg); break;
+      case 'move': this.moveTab(arg); break;
+      case 'swell': this.swellOp(arg); break;
+      case 'newSwell': { const colors = ['#2DE1FF', '#FF6B5E', '#f2b632', '#34d399', '#a78bfa', '#ff8be8']; this.swells.push({ id: 'w' + Date.now().toString(36), name: String(arg || `Swell ${this.swells.length + 1}`).slice(0, 40), color: colors[this.swells.length % colors.length], collapsed: false, keep: true }); this.save(); this.paintUi(); break; }
+      case 'split': this.splitWith(Number(arg)); break;
+      case 'unsplit': this.split = null; this.showTab(this.tabs.get(this.active)); this.save(); break;
+      case 'splitRatio': if (this.split) { this.split.ratio = Math.min(0.85, Math.max(0.15, Number(arg) || 0.5)); this.layout(); this.save(); } break;
+      case 'sleepTab': { const x = this.tabs.get(Number(arg)); if (x && x.id !== this.active && !x.sleeping) { this.snapshot(x); setTimeout(() => { if (x.id !== this.active && !x.sleeping) { x.sleep(); this.paintUi(); } }, 300); } break; }
+      case 'takeTab': { const x = this.tabs.get(Number(arg)); if (x) { this.setControl('human'); this.showTab(x); } break; }
+      case 'theme': this.tide.theme = arg === 'light' ? 'light' : 'dark'; this.save(); this.paintUi(); break;
+      case 'rail': this.tide.rail = arg === 'slim' ? 'slim' : 'open'; this.save(); this.paintUi(); break;
       case 'overlay': if (!arg && this.extPopup) { this.closeExtPopup(); break; }
-        this.overlay = !!arg; this.ui.setBackgroundColor(this.overlay ? '#00000000' : '#12151b'); this.layout(); if (!arg && t && !t.sleeping) t.wc.focus(); break;
+        this.overlay = !!arg; this.ui.setBackgroundColor('#00000000'); this.stack(); this.layout(); if (!arg && t && !t.sleeping) t.wc.focus(); break;
       case 'takeover': this.setControl('human'); break;
       case 'closeSidePanel': this.closeSidePanel(); break;
       case 'permAnswer': if (arg) this.answerPerm(String(arg.id), String(arg.answer)); break;
@@ -254,6 +313,8 @@ class Manager {
 
   async uiAsk(cmd, arg) {
     if (cmd === 'suggest') return this.store.suggest(arg);
+    if (cmd === 'thumbs') { const out = {}; for (const id of (Array.isArray(arg) ? arg : [])) { const t = this.tabs.get(Number(id)); if (t && t.thumb) out[t.id] = t.thumb; } return out; }
+    if (cmd === 'snapActive') { const t = this.tabs.get(this.active); if (t && !t.sleeping) { const img = await t.wc.capturePage().catch(() => null); if (img && !img.isEmpty()) t.thumb = 'data:image/jpeg;base64,' + img.resize({ width: 320 }).toJPEG(62).toString('base64'); } return true; }
     if (cmd === 'siteInfo') return this.siteInfo();
     if (cmd === 'siteReset') return this.resetSitePerm(String(arg.origin), arg.key ? String(arg.key) : '');
     return null;
@@ -324,18 +385,91 @@ class Manager {
       'ctrl+shift++': () => this.uiCommand('zoomIn'), 'ctrl+-': () => this.uiCommand('zoomOut'), 'ctrl+0': () => this.uiCommand('zoomReset'),
       'f12': () => this.uiCommand('devtools'), 'ctrl+shift+i': () => this.uiCommand('devtools'),
       'ctrl+shift+space': () => this.toggleControl(),
+      'ctrl+k': () => this.uiOverlay('switcher'), 'ctrl+shift+e': () => this.uiOverlay('tide'),
+      'ctrl+shift+s': () => (this.split ? this.uiCommand('unsplit') : this.splitWith(null)),
+      'ctrl+shift+m': () => t && this.uiCommand('pin', t.id),
     };
-    for (let i = 1; i <= 8; i++) map[`ctrl+${i}`] = () => { const id = this.order[i - 1]; if (id) this.uiCommand('switch', id); };
-    map['ctrl+9'] = () => { const id = this.order[this.order.length - 1]; if (id) this.uiCommand('switch', id); };
+    const vo = this.visualOrder();
+    for (let i = 1; i <= 8; i++) map[`ctrl+${i}`] = () => { const id = vo[i - 1]; if (id) this.uiCommand('switch', id); };
+    map['ctrl+9'] = () => { const id = vo[vo.length - 1]; if (id) this.uiCommand('switch', id); };
     if (map[k]) { map[k](); return true; }
     return false;
   }
 
   cycle(dir) {
-    if (this.order.length < 2) return;
-    const i = this.order.indexOf(this.active);
-    this.uiCommand('switch', this.order[(i + dir + this.order.length) % this.order.length]);
+    const vo = this.visualOrder();
+    if (vo.length < 2) return;
+    const i = vo.indexOf(this.active);
+    this.uiCommand('switch', vo[(i + dir + vo.length) % vo.length]);
   }
+
+  // ---- The Tide: swells (tab sets), moored waves, split view ----------------------------------
+  swellOf(t) { return t.pinned || t.swell === '__shore' ? null : (t.swell && this.swells.some((s) => s.id === t.swell)) ? t.swell : t.byAgent ? 'bilby' : null; }
+  swellList() {
+    const list = this.swells.map((s) => ({ ...s }));
+    if ([...this.tabs.values()].some((t) => this.swellOf(t) === 'bilby') && !list.some((s) => s.id === 'bilby')) list.unshift({ id: 'bilby', name: 'Bilby', color: '#C78BFF', bilby: true, collapsed: !!this.tide.bilbyCollapsed });
+    return list;
+  }
+  // The order the rail shows: moored, then each swell, then the shore.
+  visualOrder() {
+    const tabs = this.order.map((id) => this.tabs.get(id)).filter(Boolean);
+    const out = tabs.filter((t) => t.pinned).map((t) => t.id);
+    for (const s of this.swellList()) for (const t of tabs) if (!t.pinned && this.swellOf(t) === s.id) out.push(t.id);
+    for (const t of tabs) if (!t.pinned && !this.swellOf(t)) out.push(t.id);
+    return out;
+  }
+  toSwell(arg) {
+    if (!arg) return;
+    const t = this.tabs.get(Number(arg.id));
+    if (!t) return;
+    t.pinned = false;
+    if (arg.swell === 'new') {
+      const colors = ['#2bb5f0', '#ff5fa2', '#f2b632', '#34d399', '#8b5cf6', '#ff9f1a', '#22d3ee'];
+      const id = 'w' + Date.now().toString(36);
+      this.swells.push({ id, name: String(arg.name || `Swell ${this.swells.length + 1}`).slice(0, 40), color: colors[this.swells.length % colors.length], collapsed: false });
+      t.swell = id;
+      const other = this.tabs.get(Number(arg.with));
+      if (other) { other.pinned = false; other.swell = id; this.order = this.order.filter((x) => x !== t.id); this.order.splice(this.order.indexOf(other.id) + 1, 0, t.id); }
+    } else t.swell = arg.swell === 'bilby' ? null : (arg.swell || null);
+    if (arg.swell === 'bilby') t.byAgent = true;
+    if (arg.swell === null && t.byAgent) t.swell = '__shore';      // a Bilby wave Wyatt pulled to the shore stays there
+    this.tidyswells(); this.save(); this.paintUi();
+  }
+  moveTab(arg) {
+    const t = arg && this.tabs.get(Number(arg.id));
+    if (!t) return;
+    this.order = this.order.filter((x) => x !== t.id);
+    const at = arg.before != null ? this.order.indexOf(Number(arg.before)) : -1;
+    this.order.splice(at >= 0 ? at : this.order.length, 0, t.id);
+    if ('swell' in arg) { t.pinned = !!arg.pinned; if (!t.pinned) t.swell = arg.swell === 'bilby' ? null : arg.swell || (t.byAgent ? '__shore' : null); if (arg.swell === 'bilby') t.byAgent = true; }
+    this.tidyswells(); this.save(); this.paintUi();
+  }
+  swellOp(arg) {
+    if (!arg) return;
+    if (arg.id === 'bilby') { if (arg.op === 'collapse') { this.tide.bilbyCollapsed = !this.tide.bilbyCollapsed; this.save(); this.paintUi(); } return; }
+    const s = this.swells.find((x) => x.id === arg.id);
+    if (!s) return;
+    const members = [...this.tabs.values()].filter((t) => t.swell === s.id);
+    if (arg.op === 'rename') s.name = String(arg.value || s.name).slice(0, 40);
+    else if (arg.op === 'color' && /^#[0-9a-f]{6}$/i.test(arg.value || '')) s.color = arg.value;
+    else if (arg.op === 'collapse') s.collapsed = arg.value == null ? !s.collapsed : !!arg.value;
+    else if (arg.op === 'ungroup') { for (const t of members) t.swell = null; s.keep = false; }
+    else if (arg.op === 'remove') { for (const t of members) t.swell = null; s.keep = false; }
+    else if (arg.op === 'close') { s.keep = false; for (const t of members) this.close(t.id); }
+    this.tidyswells(); this.save(); this.paintUi();
+  }
+  tidyswells() { this.swells = this.swells.filter((s) => s.keep || [...this.tabs.values()].some((t) => t.swell === s.id && !t.pinned)); }
+  splitWith(id) {
+    const a = this.tabs.get(this.active);
+    if (!a) return;
+    let b = id != null ? this.tabs.get(id) : null;
+    if (!b || b === a) { const vo = this.visualOrder().filter((x) => x !== a.id); b = this.tabs.get(vo[Math.max(0, vo.indexOf(a.id))] ?? vo[0]); }
+    if (!b) { b = this.open({ url: 'bilby://newtab', profile: a.profile, background: true }); }
+    this.split = { a: a.id, b: b.id, ratio: 0.5 };
+    this.showTab(a); this.save();
+  }
+  uiOverlay(name) { if (!this.ui) return; this.ui.webContents.focus(); this.ui.webContents.send('openOverlay', name); }
+
 
   setControl(who) {
     if (MINE) who = 'human';
@@ -353,6 +487,16 @@ class Manager {
     const s = this.settings();
     switch (cmd) {
       case 'stats': return this.store.lifetime();
+      case 'tide': {                     // the home page: your swells, what's riding, what Muse is up to
+        const tabs = this.order.map((id) => this.tabs.get(id)).filter((t) => t && t.wc !== sender).map((t) => ({ ...this.tabState(t), thumb: t.thumb || null }));
+        const a = this.tabs.get(this.active);
+        return { swells: this.swellList().map((x) => ({ ...x, count: tabs.filter((t) => t.swell === x.id).length })), tabs,
+          mine: MINE, control: this.control, blocked: a && !a.sleeping ? (this.blocker.counts(a.wc.id).total || 0) : 0 };
+      }
+      case 'tide.switch': { const t = this.tabs.get(Number(arg)); if (t) this.showTab(t); return true; }
+      case 'tide.close': this.close(Number(arg)); return true;
+      case 'tide.switcher': this.uiOverlay('switcher'); return true;
+      case 'tide.chart': this.uiOverlay('tide'); return true;
       case 'topSites': {
         const top = this.store.topSites(8);
         return { top, workspace: WORKSPACE.map(([name, url]) => ({ name, url, icon: this.store.iconFor(url) })) };
@@ -456,6 +600,10 @@ class Manager {
     const u = new URL(req.url);
     if (u.hostname === 'assets') {
       const f = path.basename(u.pathname);
+      if (f.endsWith('.woff2')) {             // fonts load cross-origin (bilby://assets from bilby://newtab)
+        let data; try { data = fs.readFileSync(path.join(ASSETS, 'fonts', f)); } catch (_) { return new Response('', { status: 404 }); }
+        return new Response(data, { headers: { 'Content-Type': 'font/woff2', 'Access-Control-Allow-Origin': '*' } });
+      }
       const dir = f.endsWith('.css') ? PAGES : ASSETS;
       return net.fetch('file://' + path.join(dir, f));
     }
@@ -640,6 +788,8 @@ class Manager {
     const idx = this.order.indexOf(id);
     t.close();
     this.tabs.delete(id);
+    if (this.split && (this.split.a === id || this.split.b === id)) this.split = null;
+    this.tidyswells();
     this.order = this.order.filter((x) => x !== id);
     if (this.active === id) {
       this.active = null;
@@ -672,9 +822,10 @@ class Manager {
     this.saveTimer = setTimeout(() => {
       for (const prof of this.sessionsReady) if (prof !== PRIVATE) session.fromPartition(partition(prof)).cookies.flushStore().catch(() => {});
       const tabs = this.order.map((id) => this.tabs.get(id)).filter((t) => t && t.profile !== PRIVATE).map((t) => ({
-        profile: t.profile, url: t.sleeping || t.pendingUrl ? (t.pendingUrl || t.lastUrl) : (t.wc.getURL() || t.lastUrl), title: t.lastTitle, active: t.id === this.active, byAgent: !!t.byAgent }));
+        profile: t.profile, url: t.sleeping || t.pendingUrl ? (t.pendingUrl || t.lastUrl) : (t.wc.getURL() || t.lastUrl), title: t.lastTitle, active: t.id === this.active, byAgent: !!t.byAgent, pinned: !!t.pinned, swell: t.swell || null, id: t.id }));
       const f = config.paths.session;
-      try { fs.writeFileSync(f + '.tmp', JSON.stringify({ saved: Date.now(), tabs }, null, 1)); fs.renameSync(f + '.tmp', f); } catch (_) { /* disk full */ }
+      const sp = this.split && { a: this.split.a, b: this.split.b, ratio: this.split.ratio };
+      try { fs.writeFileSync(f + '.tmp', JSON.stringify({ saved: Date.now(), tabs, swells: this.swells, tide: this.tide, split: sp }, null, 1)); fs.renameSync(f + '.tmp', f); } catch (_) { /* disk full */ }
     }, 250);
   }
 
@@ -682,13 +833,19 @@ class Manager {
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(config.paths.session, 'utf8')); } catch (_) { /* first run */ }
     const list = (saved && saved.tabs || []).filter((t) => t.url && !t.url.startsWith('devtools:'));
+    if (!(saved && Array.isArray(saved.swells))) this.swells = [{ id: 'work', name: 'Work', color: '#2DE1FF', collapsed: false, keep: true }, { id: 'saddleup', name: 'SaddleUp', color: '#FF6B5E', collapsed: false, keep: true }];
     if (!list.length) { this.open({ url: this.settings().startUrl }); return 0; }
     let activeTab = null;
+    if (Array.isArray(saved.swells)) this.swells = saved.swells.filter((x) => x && x.id);
+    if (saved.tide) this.tide = { ...this.tide, ...saved.tide };
+    const ids = {};
     for (const t of list) {
       const tab = this.open({ url: t.url, profile: t.profile, background: true, restored: true, byAgent: t.byAgent });
-      tab.lastTitle = t.title || '';
+      tab.lastTitle = t.title || ''; tab.pinned = !!t.pinned; tab.swell = t.swell || null; if (t.id != null) ids[t.id] = tab.id;
       if (t.active) activeTab = tab;
     }
+    if (saved.split && ids[saved.split.a] && ids[saved.split.b]) this.split = { a: ids[saved.split.a], b: ids[saved.split.b], ratio: saved.split.ratio || 0.5 };
+    this.tidyswells();
     this.showTab(activeTab || this.tabs.get(this.order[0]));
     return list.length;
   }

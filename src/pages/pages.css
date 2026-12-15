@@ -1,5 +1,5 @@
-:root{--bg:#0c0e12;--surface:#14171e;--raise:#1b1f28;--hover:#242a36;--line:#ffffff12;--line2:#ffffff1f;--text:#e8ebf1;--muted:#8a93a5;--dim:#5d6575;
-  --teal:#2bb5f0;--gold:#f2b632;--orange:#ff9f1a;--red:#ff5d5d;--violet:#8b5cf6;font:14px/1.5 "Inter","Segoe UI","Noto Sans",system-ui,sans-serif;color:var(--text);color-scheme:dark}
+:root{--bg:#070d1d;--surface:#111a33;--raise:#152042;--hover:#1c2a52;--line:#9fc4ff14;--line2:#9fc4ff26;--text:#F4F7FB;--muted:#93a3c6;--dim:#5d6c92;
+  --navy:#0B1226;--cyan:#2DE1FF;--coral:#FF6B5E;--teal:#2DE1FF;--gold:#f2b632;--orange:#FF6B5E;--red:#FF6B5E;--violet:#8b5cf6;font:14px/1.5 "Inter","Segoe UI","Noto Sans",system-ui,sans-serif;color:var(--text);color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);min-height:100vh}
 a{color:var(--teal);text-decoration:none} a:hover{text-decoration:underline}

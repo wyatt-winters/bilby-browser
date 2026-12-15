@@ -140,10 +140,12 @@ if [ $service = 1 ] && [ "$where" != mine ]; then exec python3 "$SERVICE_PY" "$w
 
 case "$where" in
   mine)
-    # Your own Bilby Browser runs on Chromium (open source), so every Chrome extension works, Claude's included.
-    # Its own profile, Bilby's new tab page and theme, Shields (uBlock Origin Lite) and settings from
-    # /etc/chromium*/policies. Muse's copy (the service) stays on the agent engine.
-    exec_chromium "$@" ;;
+    # Your own Bilby Browser: The Tide (v1, our own shell). "--chromium" opens the plain-Chromium copy instead
+    # (every Chrome extension, Claude's included), which keeps its own profile and add-ons.
+    for a in "$@"; do [ "$a" = --chromium ] && exec_chromium "$@"; done
+    if [ -z "${DISPLAY:-}" ]; then echo "Your Bilby Browser needs your desktop (no display found)."; exit 1; fi
+    unset BILBY_BROWSER_HEADLESS
+    exec "$APP" --ozone-platform=x11 "$@" ;;
   desk)
     if desk_alive; then
       unset WAYLAND_DISPLAY
