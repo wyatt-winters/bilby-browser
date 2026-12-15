@@ -662,7 +662,7 @@ class Manager {
 
   // ---- extensions (Wyatt's copy only) --------------------------------------------------------
   // Chrome Web Store extensions, per profile. Never in Muse's copy: an extension can read and change every page,
-  // and Muse's pages are where she acts as Wyatt. Private tabs don't get them either, like Chrome.
+  // and Muse's pages are where he acts as Wyatt. Private tabs don't get them either, like Chrome.
   extensionsDir(profile) {
     return profile === this.settings().defaultProfile ? config.paths.extensions : `${config.paths.extensions}-${profile}`;
   }
