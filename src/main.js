@@ -84,6 +84,29 @@ class Manager {
   }
 
   settings() { return config.settings(); }
+
+  // Panels and docked apps look like a regular Chrome window to sites (same as tabs), so Google sign-in isn't refused
+  // as "this browser may not be secure".
+  chromeLike(wc, profile) {
+    try {
+      if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+      const seed = this.seed(profile || this.settings().defaultProfile);
+      const src = fs.readFileSync(path.join(__dirname, 'page/stealth.js'), 'utf8').replaceAll('__SEED__', String(seed))
+        .replaceAll('__NORMALIZE__', String(!!this.settings().fingerprint.normalize));
+      const cdp = (m, p) => wc.debugger.sendCommand(m, p).catch(() => {});
+      cdp('Emulation.setUserAgentOverride', { userAgent: this.userAgent, userAgentMetadata: this.uaMetadata });
+      cdp('Page.enable', {}).then(() => cdp('Page.addScriptToEvaluateOnNewDocument', { source: src, runImmediately: true }));
+    } catch (e) { log(`panel setup: ${e.message}`); }
+    // Google sign-in from a panel happens in a normal tab (where Google always accepts it); when it's done and the
+    // tab comes back to the panel's site, the tab closes and the panel reloads signed in.
+    wc.on('will-navigate', (e, url) => {
+      if (!/^https:\/\/accounts\.google\.com\//.test(url)) return;
+      e.preventDefault();
+      let back = ''; try { back = new URL(wc.getURL()).hostname; } catch (_) { /* blank */ }
+      const t = this.open({ url, profile: profile || this.settings().defaultProfile });
+      t.returnTo = { host: back, wc };
+    });
+  }
   log(m) { log(m); }
 
   seed(profile) {
@@ -816,6 +839,13 @@ class Manager {
   tabByWc(wc) { for (const t of this.tabs.values()) if (!t.sleeping && t.wc === wc) return t; return null; }
 
   changed(tab, how) {
+    if (how === 'navigated' && tab.returnTo && !tab.sleeping) {
+      let h = ''; try { h = new URL(tab.wc.getURL()).hostname; } catch (_) { /* blank */ }
+      if (h && h === tab.returnTo.host) {
+        const back = tab.returnTo.wc; tab.returnTo = null;
+        setTimeout(() => { this.close(tab.id); if (back && !back.isDestroyed()) back.reload(); }, 600);
+      }
+    }
     if (how === 'navigated' && !tab.sleeping && /(^|\.)google\.com$/.test(hostOf(tab.wc.getURL()))) this.refreshGoogle(tab.profile, 1500);
     if (how === 'navigated' && tab.profile !== PRIVATE && !tab.sleeping) this.store.visit(tab.wc.getURL(), tab.wc.getTitle(), tab.favicon);
     if (how === 'title' && tab.profile !== PRIVATE && !tab.sleeping) this.store.titled(tab.wc.getURL(), tab.wc.getTitle(), tab.favicon);
@@ -1076,6 +1106,7 @@ class Manager {
     view.setBackgroundColor('#ffffff');
     const wc = view.webContents;
     wc.setUserAgent(this.userAgent);
+    this.chromeLike(wc, profile);
     const dock = { id, name: cfg.name, view, unread: 0, dot: false, items: [], loaded: false };
     this.docks.set(id, dock);
     // The app shows a notification for each new message. Inside this one page we catch those (sender + preview) for the
@@ -1153,6 +1184,7 @@ class Manager {
     const wc = view.webContents;
     wc.setWindowOpenHandler(({ url: u }) => { this.open({ url: u, profile: this.lastHumanProfile() }); return { action: 'deny' }; });
     wc.on('destroyed', () => { if (this.sidePanel && this.sidePanel.view === view) { this.sidePanel = null; this.layout(); this.paintUi(); } });
+    this.chromeLike(wc);
     this.sidePanel = { extensionId, name: e.name, view };
     this.win.contentView.addChildView(view);
     this.raiseUi();
