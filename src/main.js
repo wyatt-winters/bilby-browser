@@ -240,8 +240,9 @@ class Manager {
       extensions: !!(a && a.extensible), partition: a ? partition(a.profile) : "", profile: a ? a.profile : this.settings().defaultProfile,
       profiles: this.profileState(), sidePanel: this.sidePanel ? this.sidePanel.name : null,
       swells: this.swellList(), split: this.split, theme: this.tide.theme, rail: this.tide.rail,
-      messages: this.messages ? { unread: this.messages.unread, loaded: this.messages.loaded, open: !!(this.sidePanel && this.sidePanel.app === 'messages'),
-        items: this.messages.items.map(({ id, title, body, time, seen }) => ({ id, title, body, time, seen })) } : null,
+      docks: MINE ? ['messages', 'slack'].map((id) => { const d = this.docks && this.docks.get(id); return { id, name: d ? d.name : id === 'slack' ? 'Slack' : 'Messages',
+        unread: d ? d.unread : 0, dot: d ? d.dot : false, loaded: !!(d && d.loaded), open: !!(this.sidePanel && this.sidePanel.app === id),
+        items: d ? d.items.map(({ id: i, title, body, time, seen }) => ({ id: i, title, body, time, seen })) : [] }; }) : [],
     });
   }
 
@@ -259,8 +260,8 @@ class Manager {
       case 'toSwell': this.toSwell(arg); break;
       case 'move': this.moveTab(arg); break;
       case 'swell': this.swellOp(arg); break;
-      case 'messages': this.openMessages(false); break;
-      case 'messagesOpen': this.openMessages(true, arg); break;
+      case 'dock': this.openDock(String(arg), false); break;
+      case 'dockOpen': if (arg) this.openDock(String(arg.app), true, arg.id); break;
       case 'newSwell': { const colors = ['#2DE1FF', '#FF6B5E', '#f2b632', '#34d399', '#a78bfa', '#ff8be8']; this.swells.push({ id: 'w' + Date.now().toString(36), name: String(arg || `Swell ${this.swells.length + 1}`).slice(0, 40), color: colors[this.swells.length % colors.length], collapsed: false, keep: true }); this.save(); this.paintUi(); break; }
       case 'split': this.splitWith(Number(arg)); break;
       case 'unsplit': this.split = null; this.showTab(this.tabs.get(this.active)); this.save(); break;
@@ -1050,9 +1051,15 @@ class Manager {
     wc.loadURL(url).then(() => wc.focus()).catch((e) => log(`extension pop-up didn't load: ${e.message}`));
   }
 
-  // ---- docked web app: Google Messages (Wyatt's copy only; Muse never sees it) ---------------------
-  initMessages() {
-    if (!MINE || this.messages || !this.win) return;
+  // ---- docked web apps under the shore: Google Messages, Slack (Wyatt's copy only; Muse never sees them) -----
+  initDock(id) {
+    const APPS = {
+      messages: { name: 'Messages', url: process.env.BILBY_MESSAGES_URL || 'https://messages.google.com/web/conversations' },
+      slack: { name: 'Slack', url: process.env.BILBY_SLACK_URL || 'https://app.slack.com/client' },
+    };
+    const cfg = APPS[id];
+    this.docks = this.docks || new Map();
+    if (!MINE || !cfg || this.docks.has(id) || !this.win) return this.docks.get(id);
     const profile = this.settings().defaultProfile;
     this.prepareSession(profile);
     const ses = session.fromPartition(partition(profile));
@@ -1060,8 +1067,9 @@ class Manager {
     view.setBackgroundColor('#ffffff');
     const wc = view.webContents;
     wc.setUserAgent(this.userAgent);
-    this.messages = { view, unread: 0, items: [], loaded: false };
-    // Messages shows a notification for each new text. Inside this one page we catch those (sender + preview) for the
+    const dock = { id, name: cfg.name, view, unread: 0, dot: false, items: [], loaded: false };
+    this.docks.set(id, dock);
+    // The app shows a notification for each new message. Inside this one page we catch those (sender + preview) for the
     // rail instead of a desktop pop-up, and keep the page's own click handler so a click opens that conversation.
     const SHIM = `(() => { if (window.__bilbyMsg) return; window.__bilbyMsg = {}; let n = 0;
       class N { constructor(title, o = {}) { this.id = ++n; this.title = String(title || ''); this.body = String(o.body || ''); this.tag = o.tag || '';
@@ -1071,40 +1079,46 @@ class Manager {
         static get permission() { return 'granted'; } static requestPermission(cb) { if (cb) cb('granted'); return Promise.resolve('granted'); } }
       window.Notification = N;
       try { ServiceWorkerRegistration.prototype.showNotification = function (t, o) { new N(t, o); return Promise.resolve(); }; } catch (_) {}
-      window.__bilbyMsgOpen = (id) => { const x = window.__bilbyMsg[id]; if (!x) return false; const ev = { target: x, preventDefault() {} };
+      window.__bilbyMsgOpen = (id) => { const x = window.__bilbyMsg[id]; if (!x) return false; const ev = { target: x, currentTarget: x, preventDefault() {} };
+        try { window.focus(); } catch (_) {}
         try { if (x.onclick) x.onclick(ev); } catch (_) {} for (const f of x._l) { try { f(ev); } catch (_) {} } return true; };
     })();`;
-    wc.on('dom-ready', () => { wc.executeJavaScript(SHIM).catch(() => {}); this.messages.loaded = true; this.paintUi(); });
+    wc.on('dom-ready', () => { wc.executeJavaScript(SHIM).catch(() => {}); dock.loaded = true; this.paintUi(); });
     wc.on('console-message', (e) => {
       const msg = String((e && e.message) || '');
       if (!msg.startsWith('__bilby_msg__')) return;
       try {
         const it = JSON.parse(msg.slice(13));
-        it.time = Date.now(); it.seen = !!(this.sidePanel && this.sidePanel.app === 'messages');
-        this.messages.items = [it, ...this.messages.items.filter((x) => !(x.tag && x.tag === it.tag))].slice(0, 6);
+        it.time = Date.now(); it.seen = !!(this.sidePanel && this.sidePanel.app === id);
+        dock.items = [it, ...dock.items.filter((x) => !(x.tag && x.tag === it.tag))].slice(0, 6);
         this.paintUi();
       } catch (_) { /* not ours */ }
     });
-    wc.on('page-title-updated', (_e, title) => { const m = /\((\d+)\)/.exec(title || ''); this.messages.unread = m ? Number(m[1]) : 0; this.paintUi(); });
+    // Unread: "(3) …" in the title, or Slack's "*" / "!" mark in front of it.
+    wc.on('page-title-updated', (_e, title) => {
+      const m = /\((\d+)\)/.exec(title || '');
+      dock.unread = m ? Number(m[1]) : 0; dock.dot = !m && /^\s*[*!]/.test(title || '');
+      this.paintUi();
+    });
     wc.setWindowOpenHandler(({ url: u }) => { this.open({ url: u, profile }); return { action: 'deny' }; });
-    wc.loadURL(process.env.BILBY_MESSAGES_URL || 'https://messages.google.com/web/conversations').catch((e) => log(`messages didn't load: ${e.message}`));
+    wc.loadURL(cfg.url).catch((e) => log(`${cfg.name} didn't load: ${e.message}`));
+    return dock;
   }
 
-  openMessages(force, itemId) {
-    if (!this.messages) this.initMessages();
-    const mg = this.messages;
-    if (!mg || !this.win) return;
-    const isOpen = this.sidePanel && this.sidePanel.app === 'messages';
+  openDock(id, force, itemId) {
+    const dock = this.initDock(id);
+    if (!dock || !this.win) return;
+    const isOpen = this.sidePanel && this.sidePanel.app === id;
     if (isOpen && !force) { this.closeSidePanel(); return; }
     if (!isOpen) {
       this.closeSidePanel(true); this.closeExtPopup();
-      this.sidePanel = { app: 'messages', name: 'Messages', view: mg.view };
-      this.win.contentView.addChildView(mg.view);
+      this.sidePanel = { app: id, name: dock.name, view: dock.view };
+      this.win.contentView.addChildView(dock.view);
       this.stack(); this.layout();
     }
-    for (const it of mg.items) it.seen = true;
-    if (itemId != null) mg.view.webContents.executeJavaScript(`window.__bilbyMsgOpen && window.__bilbyMsgOpen(${Number(itemId)})`).catch(() => {});
-    mg.view.webContents.focus();
+    for (const it of dock.items) it.seen = true;
+    if (itemId != null) dock.view.webContents.executeJavaScript(`window.__bilbyMsgOpen && window.__bilbyMsgOpen(${Number(itemId)})`).catch(() => {});
+    dock.view.webContents.focus();
     this.paintUi();
   }
 
@@ -1291,7 +1305,7 @@ app.whenReady().then(async () => {
   await m.blocker.load();
   m.createWindow();
   const n = m.restore();
-  if (MINE) { log(`ready: your own copy, ${n} tab(s) restored (no control API)`); setTimeout(() => m.initMessages(), 2500); }
+  if (MINE) { log(`ready: your own copy, ${n} tab(s) restored (no control API)`); setTimeout(() => { m.initDock('messages'); m.initDock('slack'); }, 2500); }
   else {
     const api = await startApi(m, { version: VERSION, headless: HEADLESS });
     log(`ready: API on http://${api.host}:${api.port} (token in ${config.paths.token}), ${n} tab(s) restored, ${HEADLESS ? 'headless' : 'window shown'}`);

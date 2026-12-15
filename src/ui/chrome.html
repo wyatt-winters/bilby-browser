@@ -686,7 +686,7 @@ function renderRail() {
   shore.append(add);
   dropZone(shore, (id) => B.send('move', { id, before: null, swell: null, pinned: false }));
   sea.append(shore);
-  if (S.messages) sea.append(dockEl(S.messages));
+  if ((S.docks || []).length) sea.append(dockEl(S.docks));
   const on = sea.querySelector('.wave.on');
   if (on && renderRail.lastActive !== S.active) { on.scrollIntoView({ block: 'nearest' }); renderRail.lastActive = S.active; }
   $('splitBtn').classList.toggle('on', !!(S.split && (S.split.a === S.active || S.split.b === S.active)));
@@ -694,17 +694,23 @@ function renderRail() {
   placeDivider();
 }
 
-// Docked web apps under the shore: Google Messages, with new texts right in the rail.
-function dockEl(m) {
+// Docked web apps under the shore: Google Messages and Slack, with new messages right in the rail.
+const DOCK_ICONS = {
+  messages: ['linear-gradient(135deg,#2DE1FF,#1a8fff)', '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'],
+  slack: ['linear-gradient(135deg,#FF6B5E,#c77dff)', '<path d="M9 4v16M15 4v16M4 9h16M4 15h16"/>'],
+};
+function dockEl(docks) {
   const d = document.createElement('section'); d.className = 'dock';
-  const fresh = (m.items || []).filter((x) => !x.seen);
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + 'm' : Math.round(s / 3600) + 'h'; };
-  d.innerHTML = `<div class="shorelabel">Docked</div>
-    <div class="app${m.open ? ' on' : ''}" title="Google Messages: open in the side panel"><span class="appic"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></span>
-      <span class="t">Messages</span>${m.unread ? `<b class="unread">${m.unread}</b>` : m.loaded ? '' : '<span class="sub">loading…</span>'}</div>
-    ${fresh.slice(0, 3).map((x) => `<div class="text" data-m="${x.id}" title="Open this conversation"><div class="who"><b>${esc(x.title)}</b><span>${ago(x.time)}</span></div><div class="body">${esc(x.body)}</div></div>`).join('')}`;
-  d.querySelector('.app').onclick = () => B.send('messages');
-  for (const t of d.querySelectorAll('[data-m]')) t.onclick = () => B.send('messagesOpen', Number(t.dataset.m));
+  d.innerHTML = '<div class="shorelabel">Docked</div>' + docks.map((m) => {
+    const fresh = (m.items || []).filter((x) => !x.seen);
+    const ic = DOCK_ICONS[m.id] || DOCK_ICONS.messages;
+    return `<div class="app${m.open ? ' on' : ''}" data-app="${m.id}" title="${esc(m.name)}: open in the side panel"><span class="appic" style="background:${ic[0]}"><svg viewBox="0 0 24 24">${ic[1]}</svg></span>
+      <span class="t">${esc(m.name)}</span>${m.unread ? `<b class="unread">${m.unread}</b>` : m.dot ? '<b class="unread dot"></b>' : m.loaded ? '' : '<span class="sub">loading…</span>'}</div>
+      ${fresh.slice(0, 3).map((x) => `<div class="text" data-app="${m.id}" data-m="${x.id}" title="Open this conversation"><div class="who"><b>${esc(x.title)}</b><span>${ago(x.time)}</span></div><div class="body">${esc(x.body)}</div></div>`).join('')}`;
+  }).join('');
+  for (const a of d.querySelectorAll('.app')) a.onclick = () => B.send('dock', a.dataset.app);
+  for (const t of d.querySelectorAll('.text')) t.onclick = () => B.send('dockOpen', { app: t.dataset.app, id: Number(t.dataset.m) });
   return d;
 }
 

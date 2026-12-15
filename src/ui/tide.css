@@ -249,6 +249,7 @@ body.slim #railHide{display:none}
 
 /* docked apps (Messages) */
 .dock{padding:4px 0 30px}
+.dock .app+.text,.dock .text+.app,.dock .app+.app{margin-top:6px}
 .dock .app{display:flex;align-items:center;gap:10px;height:42px;padding:0 10px 0 11px;border-radius:var(--r2);border:1px solid var(--line);background:#ffffff05;cursor:pointer;
   transition:border-color .2s,background .2s,box-shadow .3s}
 .dock .app:hover{border-color:#2DE1FF66;background:#2DE1FF0d}
@@ -267,3 +268,6 @@ body.slim .dock .unread{position:absolute;top:-4px;right:2px}
 #railWiden{display:none}
 body.slim #railWiden{display:grid}
 body.slim #railHead .wavemark{display:none}
+
+.dock .unread.dot{min-width:10px;width:10px;height:10px;padding:0}
+.dock .app+.app,.dock .text+.app{margin-top:8px}
