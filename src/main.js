@@ -99,13 +99,20 @@ class Manager {
     } catch (e) { log(`panel setup: ${e.message}`); }
     // Google sign-in from a panel happens in a normal tab (where Google always accepts it); when it's done and the
     // tab comes back to the panel's site, the tab closes and the panel reloads signed in.
-    wc.on('will-navigate', (e, url) => {
-      if (!/^https:\/\/accounts\.google\.com\//.test(url)) return;
+    const toTab = (e, url) => {
+      url = (e && e.url) || url;
+      if (!/^https:\/\/accounts\.google\.com\//.test(url || '')) return;
       e.preventDefault();
       let back = ''; try { back = new URL(wc.getURL()).hostname; } catch (_) { /* blank */ }
+      if (this.signInTab && this.tabs.has(this.signInTab.id) && Date.now() - this.signInTab.at < 3000) return;  // one tab per sign-in
       const t = this.open({ url, profile: profile || this.settings().defaultProfile });
       t.returnTo = { host: back, wc };
-    });
+      this.signInTab = { id: t.id, at: Date.now() };
+    };
+    // the page itself, a redirect to Google, or a frame inside the panel (muse.ai shows in one)
+    wc.on('will-navigate', toTab);
+    wc.on('will-redirect', toTab);
+    wc.on('will-frame-navigate', toTab);
   }
   log(m) { log(m); }
 
@@ -841,7 +848,8 @@ class Manager {
   changed(tab, how) {
     if (how === 'navigated' && tab.returnTo && !tab.sleeping) {
       let h = ''; try { h = new URL(tab.wc.getURL()).hostname; } catch (_) { /* blank */ }
-      if (h && h === tab.returnTo.host) {
+      // done with Google's sign-in pages: back to the site (or the extension's own site)
+      if (h && !/^(accounts|myaccount|consent)\.google\.com$/.test(h) && !/(^|\.)gstatic\.com$/.test(h)) {
         const back = tab.returnTo.wc; tab.returnTo = null;
         setTimeout(() => { this.close(tab.id); if (back && !back.isDestroyed()) back.reload(); }, 600);
       }
