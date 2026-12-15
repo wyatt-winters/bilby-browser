@@ -22,7 +22,8 @@ async function load() {
     return;
   }
   store.style.display = '';
-  note.textContent = 'Add extensions from the Chrome Web Store with its "Add to Chrome" button. They work in your normal tabs, not in private tabs.';
+  note.textContent = (r.profiles > 1 ? 'Extensions for the ' + r.profile + ' profile (each profile has its own). ' : '') +
+    'Add them from the Chrome Web Store with its "Add to Chrome" button. They don\'t run in private tabs.';
   list.innerHTML = r.extensions.length ? '<div class="card">' + r.extensions.map((e) =>
     '<div class="item ext">' + (e.icon ? '<img src="' + esc(e.icon) + '">' : '<span class="ph">' + PUZZLE + '</span>') +
     '<div class="grow"><div class="t">' + esc(e.name) + ' <span class="sub">' + esc(e.version) + '</span></div>' +

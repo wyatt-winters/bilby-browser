@@ -46,7 +46,9 @@ class Tab {
   create(url) {
     this.view = new WebContentsView({
       webPreferences: { partition: this.partition, preload: path.join(__dirname, 'pages/preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false,
-        spellcheck: false, backgroundThrottling: false, safeDialogs: true },
+        // Muse's tabs keep running in the background (she works in them unseen); in Wyatt's copy background tabs
+        // are throttled like Chrome's, so they don't burn CPU.
+        spellcheck: false, backgroundThrottling: !!this.m.mine, safeDialogs: true },
     });
     const wc = this.wc;
     wc.setUserAgent(this.m.userAgent);

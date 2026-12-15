@@ -1,4 +1,4 @@
-# Bilby Browser 0.3.0
+# Bilby Browser 0.4.0
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
@@ -32,6 +32,21 @@ A dark, Brave-style browser with Bilby's own touches:
   extensions: an extension can read and change every page, and those are the pages Muse acts on for you.
   To watch or take over, look at Muse's desk.
 
+## Sleek window, profiles and Google sign-in (0.4.0)
+
+* **No system title bar:** the tabs sit at the very top with Bilby's own minimize / maximize / close buttons.
+  Drag the empty part of the tab row to move the window. Settings → General → Title bar → System brings
+  KDE's bar back.
+* **Profile button** (the round avatar left of the menu): **Sign in to Google** for the profile you're in,
+  **Manage your Google Account**, add another Google account, and your profiles. It shows your Google
+  photo once you're signed in.
+* **Profiles:** each has its own sign-ins, cookies and extensions (history and bookmarks are shared). Click a
+  profile to open a tab in it; new tabs follow the tab you're on. Tabs get a thin line in their profile's color
+  once there's more than one. Remove a profile with the × next to it (its sign-ins and data go with it).
+* **Light on CPU:** background tabs in your copy are throttled like Chrome's, idle tabs sleep after 10
+  minutes, video decodes on the Intel GPU (VA-API), and the new tab page has no running animations. The
+  Google account check only runs when you open the profile menu or visit a Google page.
+
 ## Extensions (your copy)
 
 * **Menu → Extensions** (`bilby://extensions`) lists them, with **Get extensions** (the Chrome Web Store)
@@ -55,7 +70,7 @@ A dark, Brave-style browser with Bilby's own touches:
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.3.0_amd64.deb
+sudo apt install ./bilby-browser_0.4.0_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 

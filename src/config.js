@@ -53,6 +53,7 @@ const DEFAULTS = {
   defaultProfile: MINE ? 'wyatt' : 'muse',
   startUrl: 'bilby://newtab',
   searchEngine: 'duckduckgo',
+  titleBar: 'bilby',      // 'bilby' (no system title bar; tabs sit at the very top) | 'system'
   showBookmarks: 'newtab', // bookmarks bar: 'newtab' (only on the new tab page) | 'always' | 'never'
   sleepAfterMinutes: 10,
   humanInput: false,

@@ -23,6 +23,7 @@ const ASSETS = path.join(__dirname, 'assets');
 const INTERNAL = new Set(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'about', 'extensions']);
 const MINE = config.MINE;            // Wyatt's own copy: his screen, no API, extensions
 const PRIVATE = 'private';
+const PROFILE_COLORS = ['#2bb5f0', '#ff9f1a', '#a78bfa', '#34d399', '#f87171', '#facc15', '#f472b6', '#2dd4bf'];
 const WORKSPACE_NOTIFY = /(^|\.)(mail|calendar|chat|meet)\.google\.com$/;
 
 if (argv.includes('--no-gpu') || process.env.BILBY_BROWSER_NO_GPU === '1') app.disableHardwareAcceleration();
@@ -33,7 +34,8 @@ if (process.env.BILBY_BROWSER_TEST_RESOLVE) {                     // tests only:
 for (const s of ['disable-background-networking', 'disable-component-update', 'disable-domain-reliability',
   'disable-breakpad', 'no-pings', 'disable-sync', 'metrics-recording-only']) app.commandLine.appendSwitch(s);
 app.commandLine.appendSwitch('disable-features', 'AutofillServerCommunication,OptimizationHints,MediaRouter,Translate,InterestFeedContentSuggestions,PasswordManagerOnboarding');
-app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');   // Meet screen sharing on Wayland
+// Meet screen sharing on Wayland; video decoding on the Intel GPU (VA-API) instead of the CPU.
+app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer,VaapiVideoDecoder,VaapiVideoDecodeLinuxGL,VaapiIgnoreDriverChecks,VaapiVideoEncoder');
 app.setName(MINE ? 'Bilby Browser' : 'Bilby Browser (Muse)');
 app.setPath('userData', config.paths.data);
 protocol.registerSchemesAsPrivileged([{ scheme: 'bilby', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -54,6 +56,7 @@ class Manager {
     this.newTabs = [];                 // tabs opened by pages since the last result
     this.closed = [];                  // recently closed tabs (Ctrl+Shift+T)
     this.permissionGrants = new Map(); // "origin|permission" -> true/false (this session)
+    this.mine = MINE;
     this.store = new Store();
     this.store.seedWorkspace(config.settings().workspace.account);
     this.blocker = new Blocker(log, (kind) => this.store.count(kind));
@@ -91,8 +94,10 @@ class Manager {
   // ---- window and toolbar --------------------------------------------------------------------
   createWindow() {
     const icon = nativeImage.createFromPath(path.join(ASSETS, 'bilby-256.png'));
+    // No system title bar by default: the tab strip is the top of the window, with our own window buttons.
+    this.frameless = this.settings().titleBar !== 'system';
     this.win = new BaseWindow({ width: 1440, height: 920, minWidth: 640, minHeight: 420, show: true, title: 'Bilby Browser',
-      backgroundColor: '#0c0e12', icon });
+      backgroundColor: '#0c0e12', icon, frame: !this.frameless });
     // The toolbar is our own local file. In Wyatt's copy its preload also draws the extension buttons, which
     // needs the extensions library, so that preload isn't sandboxed (context isolation stays on).
     this.ui = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'ui/preload.js'), contextIsolation: true, sandbox: !MINE,
@@ -106,6 +111,8 @@ class Manager {
     this.win.on('resize', () => this.layout());
     this.win.on('closed', () => { this.win = null; app.quit(); });
     this.win.on('focus', () => this.paintUi());
+    this.win.on('blur', () => this.paintUi());
+    for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) this.win.on(ev, () => this.paintUi());
     ipcMain.on('ui', (e, cmd, arg) => { if (e.sender === this.ui.webContents) this.uiCommand(cmd, arg); });
     ipcMain.handle('ui-ask', (e, cmd, arg) => (e.sender === this.ui.webContents ? this.uiAsk(cmd, arg) : null));
     ipcMain.handle('page-ask', (e, cmd, arg) => {
@@ -130,7 +137,7 @@ class Manager {
   showTab(tab) {
     for (const t of this.tabs.values()) if (t !== tab && !t.sleeping) this.detachView(t);
     if (tab.sleeping) tab.wake();
-    if (this.extensions && tab.extensible) { try { this.extensions.selectTab(tab.wc); } catch (_) { /* not tracked */ } }
+    if (tab.extensible) { try { this.ext.get(tab.profile).extensions.selectTab(tab.wc); } catch (_) { /* not tracked */ } }
     this.win.contentView.addChildView(tab.view);
     this.raiseUi();
     this.active = tab.id;
@@ -177,7 +184,10 @@ class Manager {
       fingerprint: s.fingerprint.normalize, zoom: live ? Math.round(100 * Math.pow(1.2, a.wc.getZoomLevel())) : 100,
       downloads: this.downloads.slice(-20), bookmarks: this.store.bookmarks.data.items.slice(0, 40),
       showBookmarks: barMode(s.showBookmarks) === 'always' || (barMode(s.showBookmarks) === 'newtab' && /^bilby:\/\/newtab/i.test(url)),
-      bookmarksMode: barMode(s.showBookmarks), find: this.find, mine: MINE, extensions: !!(this.extensions && a && a.extensible),
+      bookmarksMode: barMode(s.showBookmarks), find: this.find, mine: MINE,
+      frameless: this.frameless, maximized: !!(this.win && this.win.isMaximized()), focused: !!(this.win && this.win.isFocused()),
+      extensions: !!(a && a.extensible), partition: a ? partition(a.profile) : "", profile: a ? a.profile : this.settings().defaultProfile,
+      profiles: this.profileState(),
     });
   }
 
@@ -185,12 +195,24 @@ class Manager {
   // taking over, so Muse pauses instead of fighting him for the page.
   uiCommand(cmd, arg) {
     const t = this.tabs.get(this.active);
-    const steer = ['go', 'openbg', 'back', 'forward', 'reload', 'stop', 'newtab', 'private', 'close', 'switch', 'reopen', 'devtools'];
+    const steer = ['go', 'openbg', 'back', 'forward', 'reload', 'stop', 'newtab', 'private', 'close', 'switch', 'reopen', 'devtools', 'profileOpen', 'profileAdd', 'googleSignIn', 'googleManage'];
     if (steer.includes(cmd) && this.control !== 'human') this.setControl('human');
     switch (cmd) {
       case 'height': if (Number(arg) > 40 && Number(arg) !== this.chromeHeight) { this.chromeHeight = Number(arg); this.layout(); } break;
       case 'overlay': this.overlay = !!arg; this.ui.setBackgroundColor(this.overlay ? '#00000000' : '#12151b'); this.layout(); if (!arg && t && !t.sleeping) t.wc.focus(); break;
       case 'takeover': this.setControl('human'); break;
+      case 'profileOpen': if (this.profile(String(arg))) this.open({ url: 'bilby://newtab', profile: String(arg) }); break;
+      case 'profileAdd': try { this.addProfile(arg); } catch (_) { /* no name */ } break;
+      case 'profileRemove': this.removeProfile(String(arg)); break;
+      case 'profilePanel': { const a = this.tabs.get(this.active); if (a) this.refreshGoogle(a.profile); break; }   // no background checks: only when you look
+      case 'googleSignIn': if (this.profile(String(arg))) this.open({ profile: String(arg),
+        url: 'https://accounts.google.com/AddSession?continue=' + encodeURIComponent('https://myaccount.google.com/') }); break;
+      case 'googleManage': if (this.profile(String(arg))) this.open({ profile: String(arg), url: 'https://myaccount.google.com/' }); break;
+      case 'win': if (this.win) {
+        if (arg === 'min') this.win.minimize();
+        else if (arg === 'max') { if (this.win.isMaximized()) this.win.unmaximize(); else this.win.maximize(); }
+        else if (arg === 'close') this.win.close();
+      } break;
       case 'handback': this.setControl('agent'); break;
       case 'switch': { const x = this.tabs.get(Number(arg)); if (x) this.showTab(x); break; }
       case 'close': this.close(Number(arg)); break;
@@ -340,8 +362,8 @@ class Manager {
       case 'downloads.show': shell.showItemInFolder(String(arg)); return true;
       case 'downloads.showFolder': shell.openPath(config.paths.downloads); return true;
       case 'lists.update': return this.blocker.update(true);
-      case 'extensions.list': return this.extensionList();
-      case 'extensions.remove': return this.removeExtension(String(arg));
+      case 'extensions.list': return this.extensionList(sender);
+      case 'extensions.remove': return this.removeExtension(sender, String(arg));
       case 'extensions.store': {
         const t = [...this.tabs.values()].find((x) => !x.sleeping && x.wc === sender);
         if (t) this.navigateHuman(t, 'https://chromewebstore.google.com/category/extensions'); return true;
@@ -357,7 +379,7 @@ class Manager {
   pageSetSetting({ key, value }) {
     const bool = ['humanInput', 'blocking.enabled', 'blocking.cosmetic', 'blocking.stripTrackingParams',
       'blocking.autoUpdate', 'fingerprint.normalize', 'workspace.notifications'];
-    const enums = { showBookmarks: ['newtab', 'always', 'never'], where: ['desk', 'hidden', 'screen'], searchEngine: ENGINES.map((e) => e.id),
+    const enums = { titleBar: ['bilby', 'system'], showBookmarks: ['newtab', 'always', 'never'], where: ['desk', 'hidden', 'screen'], searchEngine: ENGINES.map((e) => e.id),
       'blocking.thirdPartyCookies': ['block-trackers', 'block-all', 'allow'] };
     let ok = false;
     if (bool.includes(key)) { value = !!value; ok = true; }
@@ -407,6 +429,10 @@ class Manager {
       } catch (_) { cb({}); }
     }, { useSystemPicker: true });
     ses.on('will-download', (e, item, wc) => this.download(item, wc, profile));
+    if (profile !== PRIVATE) {
+      this.ensureProfile(profile);
+      if (MINE) this.setupExtensions(profile).catch((e) => log(`extensions unavailable: ${e.message}`));
+    }
   }
 
   notifyAllowed(origin) {
@@ -515,6 +541,7 @@ class Manager {
   tabByWc(wc) { for (const t of this.tabs.values()) if (!t.sleeping && t.wc === wc) return t; return null; }
 
   changed(tab, how) {
+    if (how === 'navigated' && !tab.sleeping && /(^|\.)google\.com$/.test(hostOf(tab.wc.getURL()))) this.refreshGoogle(tab.profile, 1500);
     if (how === 'navigated' && tab.profile !== PRIVATE && !tab.sleeping) this.store.visit(tab.wc.getURL(), tab.wc.getTitle(), tab.favicon);
     if (how === 'title' && tab.profile !== PRIVATE && !tab.sleeping) this.store.titled(tab.wc.getURL(), tab.wc.getTitle(), tab.favicon);
     this.save(); this.paintUi();
@@ -557,19 +584,98 @@ class Manager {
     }
   }
 
+  // ---- profiles -----------------------------------------------------------------------------
+  // Each profile is its own cookie jar (its own Google sign-in and extensions); history and bookmarks are shared.
+  // Tabs carry their profile, and a new tab opens in the profile of the tab you're on.
+  profiles() {
+    if (this._profiles) return this._profiles;
+    let list = [];
+    try { list = JSON.parse(fs.readFileSync(path.join(config.paths.data, 'profiles.json'), 'utf8')); } catch (_) { /* first run */ }
+    const def = this.settings().defaultProfile;
+    if (!Array.isArray(list)) list = [];
+    if (!list.some((p) => p.id === def)) list.unshift({ id: def, name: MINE ? 'Wyatt' : 'Muse', color: PROFILE_COLORS[0] });
+    this._profiles = list;
+    return list;
+  }
+  saveProfiles() {
+    const f = path.join(config.paths.data, 'profiles.json');
+    try { fs.writeFileSync(f + '.tmp', JSON.stringify(this._profiles, null, 1)); fs.renameSync(f + '.tmp', f); } catch (_) { /* disk full */ }
+  }
+  profile(id) { return this.profiles().find((p) => p.id === id); }
+  ensureProfile(id) {                 // the API can open tabs in new profiles; give them a place in the list
+    if (id === PRIVATE || this.profile(id)) return;
+    const list = this.profiles();
+    list.push({ id, name: id.charAt(0).toUpperCase() + id.slice(1), color: PROFILE_COLORS[list.length % PROFILE_COLORS.length] });
+    this.saveProfiles();
+  }
+
+  addProfile(name) {
+    name = String(name || '').trim().slice(0, 40);
+    if (!name) throw new Error('name it first');
+    const list = this.profiles();
+    const base = sanitizeProfile(name.replace(/\s+/g, '-'));
+    let id = base === PRIVATE ? 'private-1' : base;
+    for (let i = 2; this.profile(id); i++) id = `${base}-${i}`;
+    list.push({ id, name, color: PROFILE_COLORS[list.length % PROFILE_COLORS.length] });
+    this.saveProfiles();
+    this.open({ url: 'bilby://newtab', profile: id });
+    return id;
+  }
+
+  async removeProfile(id) {
+    const p = this.profile(id);
+    if (!p || id === this.settings().defaultProfile) return false;
+    const r = await dialog.showMessageBox(this.win, { type: 'warning', buttons: ['Remove profile', 'Cancel'], defaultId: 1, cancelId: 1,
+      title: 'Remove profile', message: `Remove the "${p.name}" profile?`,
+      detail: 'Its tabs close, and its sign-ins, cookies, site data and extensions are deleted. History and bookmarks stay.' });
+    if (r.response !== 0) return false;
+    for (const t of [...this.tabs.values()]) if (t.profile === id) this.close(t.id);
+    try { await session.fromPartition(partition(id)).clearStorageData(); } catch (_) { /* nothing stored */ }
+    try { fs.rmSync(this.extensionsDir(id), { recursive: true, force: true }); } catch (_) { /* none */ }
+    this._profiles = this.profiles().filter((x) => x.id !== id);
+    this.saveProfiles(); this.paintUi();
+    return true;
+  }
+
+  // Google accounts signed in to a profile: the same endpoint Chrome uses for its account menu. Asked only after you
+  // visit a Google page or open the profile menu, never in the background.
+  refreshGoogle(profile, soon = 0) {
+    if (profile === PRIVATE || !this.profile(profile)) return;
+    this.googleTimers = this.googleTimers || {};
+    clearTimeout(this.googleTimers[profile]);
+    this.googleTimers[profile] = setTimeout(async () => {
+      try {
+        const ses = session.fromPartition(partition(profile));
+        const r = await ses.fetch('https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard',
+          { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: '' });
+        const accounts = parseGoogleAccounts(await r.text());
+        const p = this.profile(profile);
+        if (p && JSON.stringify(p.google || []) !== JSON.stringify(accounts)) { p.google = accounts; this.saveProfiles(); this.paintUi(); }
+      } catch (_) { /* offline */ }
+    }, soon);
+  }
+
+  profileState() {
+    return this.profiles().map((p) => ({ id: p.id, name: p.name, color: p.color, google: (p.google || []).slice(0, 4),
+      tabs: [...this.tabs.values()].filter((t) => t.profile === p.id).length }));
+  }
+
   // ---- extensions (Wyatt's copy only) --------------------------------------------------------
-  // Chrome Web Store extensions, in Wyatt's own profile. Never in Muse's copy: an extension can read and change
-  // every page, and Muse's pages are where she acts as Wyatt. Private tabs don't get them either, like Chrome.
-  async setupExtensions() {
-    if (!MINE) return;
+  // Chrome Web Store extensions, per profile. Never in Muse's copy: an extension can read and change every page,
+  // and Muse's pages are where she acts as Wyatt. Private tabs don't get them either, like Chrome.
+  extensionsDir(profile) {
+    return profile === this.settings().defaultProfile ? config.paths.extensions : `${config.paths.extensions}-${profile}`;
+  }
+
+  async setupExtensions(profile) {
+    if (!MINE || profile === PRIVATE) return null;
+    this.ext = this.ext || new Map();
+    if (this.ext.has(profile)) return this.ext.get(profile);
     const { ElectronChromeExtensions } = require('electron-chrome-extensions');
     const { installChromeWebStore, uninstallExtension } = require('electron-chrome-web-store');
-    const profile = this.settings().defaultProfile;
-    this.prepareSession(profile);
     const ses = session.fromPartition(partition(profile));
-    this.extSession = ses;
-    this.uninstallExtension = (id) => uninstallExtension(id, { session: ses, extensionsPath: config.paths.extensions });
-    this.extensions = new ElectronChromeExtensions({
+    const dir = this.extensionsDir(profile);
+    const extensions = new ElectronChromeExtensions({
       session: ses,
       createTab: async (details) => {
         const t = this.open({ url: details.url || 'bilby://newtab', profile, background: details.active === false });
@@ -578,23 +684,23 @@ class Manager {
       selectTab: (wc) => { const t = this.tabByWc(wc); if (t) this.showTab(t); },
       removeTab: (wc) => { const t = this.tabByWc(wc); if (t) this.close(t.id); },
       createWindow: async (details) => {       // one window: a "new window" from an extension becomes a tab
-        const urls = [].concat(details.url || 'bilby://newtab');
-        for (const u of urls) this.open({ url: u, profile });
+        for (const u of [].concat(details.url || 'bilby://newtab')) this.open({ url: u, profile });
         return this.win;
       },
       removeWindow: () => {},
     });
-    ElectronChromeExtensions.handleCRXProtocol(this.ui.webContents.session);   // extension icons in the toolbar
-    this.extensions.on('browser-action-popup-created', () => this.paintUi());
-    for (const t of this.tabs.values()) this.tabCreated(t);
+    const rec = { ses, extensions, uninstall: (id) => uninstallExtension(id, { session: ses, extensionsPath: dir }) };
+    this.ext.set(profile, rec);
+    if (!this.crxHandled) { ElectronChromeExtensions.handleCRXProtocol(this.ui.webContents.session); this.crxHandled = true; }
+    for (const t of this.tabs.values()) if (t.profile === profile && !t.sleeping) this.tabCreated(t);
     await installChromeWebStore({
-      session: ses, extensionsPath: config.paths.extensions, autoUpdate: true,
+      session: ses, extensionsPath: dir, autoUpdate: true,
       beforeInstall: async (d) => {
         const perms = [...(d.manifest.permissions || []), ...(d.manifest.host_permissions || [])].map(String);
-        const all = perms.some((p) => p === '<all_urls>' || p.startsWith('*://') || p.startsWith('http'));
+        const all = perms.some((x) => x === '<all_urls>' || x.startsWith('*://') || x.startsWith('http'));
         const r = await dialog.showMessageBox(this.win, {
           type: 'question', buttons: ['Add extension', 'Cancel'], defaultId: 1, cancelId: 1, icon: d.icon,
-          title: 'Add extension', message: `Add "${d.localizedName}"?`,
+          title: 'Add extension', message: `Add "${d.localizedName}" to ${(this.profile(profile) || {}).name || profile}?`,
           detail: (all ? 'It can read and change everything on the websites you visit.\n' : '') +
             (perms.length ? `It asks for: ${perms.slice(0, 12).join(', ')}${perms.length > 12 ? '…' : ''}` : 'It asks for no special permissions.'),
         });
@@ -604,34 +710,47 @@ class Manager {
     });
     ses.extensions.on('extension-loaded', () => this.paintUi());
     ses.extensions.on('extension-unloaded', () => this.paintUi());
-    log(`extensions: ${ses.extensions.getAllExtensions().length} loaded`);
+    log(`extensions (${profile}): ${ses.extensions.getAllExtensions().length} loaded`);
+    this.paintUi();
+    return rec;
   }
 
   tabCreated(tab) {
-    tab.extensible = !!(this.extensions && tab.profile !== PRIVATE && partition(tab.profile) === partition(this.settings().defaultProfile));
-    if (tab.extensible && this.win) { try { this.extensions.addTab(tab.wc, this.win); } catch (e) { log(`extensions: ${e.message}`); } }
+    const rec = this.ext && this.ext.get(tab.profile);
+    tab.extensible = !!rec;
+    if (rec && this.win) { try { rec.extensions.addTab(tab.wc, this.win); } catch (e) { log(`extensions: ${e.message}`); } }
   }
 
-  extensionList() {
-    if (!this.extSession) return { available: false };
-    const list = this.extSession.extensions.getAllExtensions().map((e) => {
+  extRec(sender) {
+    const t = sender && this.tabByWc(sender);
+    return this.ext && this.ext.get(t ? t.profile : this.settings().defaultProfile);
+  }
+
+  extensionList(sender) {
+    const rec = this.extRec(sender);
+    if (!rec) return { available: false, mine: MINE };
+    const t = this.tabByWc(sender);
+    const prof = t ? t.profile : this.settings().defaultProfile;
+    const dir = this.extensionsDir(prof);
+    const list = rec.ses.extensions.getAllExtensions().map((e) => {
       const m = e.manifest || {};
       const icons = m.icons || {};
       const best = Object.keys(icons).map(Number).sort((a, b) => b - a)[0];
       return { id: e.id, name: e.name, version: e.version, description: m.description || '',
-        icon: best ? iconData(path.join(e.path, icons[best])) : '', fromStore: e.path.startsWith(config.paths.extensions) };
+        icon: best ? iconData(path.join(e.path, icons[best])) : '', fromStore: e.path.startsWith(dir) };
     });
-    return { available: true, extensions: list };
+    return { available: true, profile: (this.profile(prof) || {}).name || '', profiles: this.profiles().length, extensions: list };
   }
 
-  async removeExtension(id) {
-    if (!this.extSession || !/^[a-p]{32}$/.test(id)) throw new Error('not an extension id');
-    const e = this.extSession.extensions.getExtension(id);
+  async removeExtension(sender, id) {
+    const rec = this.extRec(sender);
+    if (!rec || !/^[a-p]{32}$/.test(id)) throw new Error('not an extension id');
+    const e = rec.ses.extensions.getExtension(id);
     if (!e) return false;
     const r = await dialog.showMessageBox(this.win, { type: 'question', buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1,
       title: 'Remove extension', message: `Remove "${e.name}"?` });
     if (r.response !== 0) return false;
-    await this.uninstallExtension(id);
+    await rec.uninstall(id);
     this.paintUi();
     return true;
   }
@@ -665,8 +784,8 @@ class Manager {
         { label: this.store.isBookmarked(wc.getURL()) ? 'Remove bookmark' : 'Bookmark this page', click: () => this.uiCommand('bookmark') },
         { type: 'separator' });
     }
-    if (this.extensions && tab.extensible) {
-      try { const ext = this.extensions.getContextMenuItems(wc, p); if (ext.length) items.push(...ext, { type: 'separator' }); } catch (_) { /* none */ }
+    if (tab.extensible) {
+      try { const ext = this.ext.get(tab.profile).extensions.getContextMenuItems(wc, p); if (ext.length) items.push(...ext, { type: 'separator' }); } catch (_) { /* none */ }
     }
     items.push({ label: 'Inspect', click: () => { wc.openDevTools({ mode: 'detach' }); wc.inspectElement(p.x, p.y); } });
     Menu.buildFromTemplate(items).popup({ window: this.win });
@@ -676,6 +795,18 @@ class Manager {
 // Older settings files say true/false.
 function barMode(v) { return v === true ? 'always' : v === false ? 'never' : ['always', 'newtab', 'never'].includes(v) ? v : 'newtab'; }
 function partition(profile) { return profile === PRIVATE ? 'bilby-private' : `persist:${profile}`; }
+// ListAccounts answers ["gaia.l.a.r", [["gaia.l.a", 1, "Name", "email", "photo URL", 1, …], …]].
+function parseGoogleAccounts(text) {
+  try {
+    const j = JSON.parse(text);
+    const rows = Array.isArray(j) && Array.isArray(j[1]) ? j[1] : [];
+    return rows.filter(Array.isArray).map((r) => ({
+      name: typeof r[2] === 'string' ? r[2] : '',
+      email: r.find((x) => typeof x === 'string' && /^[^\s@]+@[^\s@]+$/.test(x)) || '',
+      photo: r.find((x) => typeof x === 'string' && /^https:\/\/lh\d\.googleusercontent\.com\//.test(x)) || '',
+    })).filter((a) => a.email).slice(0, 6);
+  } catch (_) { return []; }
+}
 function iconData(f) {
   try { const img = nativeImage.createFromPath(f); return img.isEmpty() ? '' : img.resize({ width: 48 }).toDataURL(); } catch (_) { return ''; }
 }
@@ -698,7 +829,6 @@ app.whenReady().then(async () => {
   global.bilby = m;
   await m.blocker.load();
   m.createWindow();
-  try { await m.setupExtensions(); } catch (e) { log(`extensions unavailable: ${e.message}`); }
   const n = m.restore();
   if (MINE) log(`ready: your own copy, ${n} tab(s) restored (no control API)`);
   else {
