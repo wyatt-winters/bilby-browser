@@ -317,6 +317,8 @@ function openPanel(id, anchor) {
   p.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
 }
 $('scrim').onmousedown = closePanels;
+// An extension pop-up is open (drawn by the main process above this toolbar): the clear backdrop catches outside clicks.
+B.on('extPopup', (on) => document.body.classList.toggle('overlay', !!on));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePanels(); if (document.body.classList.contains('finding')) B.send('findClose'); } });
 
 function renderShields() {

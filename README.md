@@ -1,4 +1,4 @@
-# Bilby Browser 0.4.2
+# Bilby Browser 0.4.3
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
@@ -51,7 +51,9 @@ A dark, Brave-style browser with Bilby's own touches:
 
 * **Menu → Extensions** (`bilby://extensions`) lists them, with **Get extensions** (the Chrome Web Store)
   and **Remove**. On the Web Store, **Add to Chrome** asks you first and shows what the extension can access.
-* Extension buttons sit next to the downloads button; their pop-ups open under them. Extension right-click
+* Extension buttons sit next to the downloads button; their pop-ups open inside the browser window, right under
+  the button (0.4.3; before that they were separate windows KDE could close or hide). Click outside or press Esc to
+  close one. Extension right-click
   items show in the page menu. They update by themselves.
 * Manifest V3 extensions only (the same as Chrome now). They don't run in private tabs.
 * Your copy runs through XWayland so pop-ups can sit under their buttons; Wayland can't place them.
@@ -71,7 +73,7 @@ A dark, Brave-style browser with Bilby's own touches:
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.4.2_amd64.deb
+sudo apt install ./bilby-browser_0.4.3_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 

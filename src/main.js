@@ -125,6 +125,7 @@ class Manager {
 
   layout() {
     if (!this.win) return;
+    if (this.extPopup) this.extPopup.place();
     const b = this.win.getContentBounds();
     const h = this.chromeHeight;
     this.ui.setBounds({ x: 0, y: 0, width: b.width, height: this.overlay ? b.height : h });
@@ -137,6 +138,7 @@ class Manager {
   showTab(tab) {
     for (const t of this.tabs.values()) if (t !== tab && !t.sleeping) this.detachView(t);
     if (tab.sleeping) tab.wake();
+    if (this.extPopup) this.closeExtPopup();
     if (tab.extensible) { try { this.ext.get(tab.profile).extensions.selectTab(tab.wc); } catch (_) { /* not tracked */ } }
     this.win.contentView.addChildView(tab.view);
     this.raiseUi();
@@ -199,7 +201,8 @@ class Manager {
     if (steer.includes(cmd) && this.control !== 'human') this.setControl('human');
     switch (cmd) {
       case 'height': if (Number(arg) > 40 && Number(arg) !== this.chromeHeight) { this.chromeHeight = Number(arg); this.layout(); } break;
-      case 'overlay': this.overlay = !!arg; this.ui.setBackgroundColor(this.overlay ? '#00000000' : '#12151b'); this.layout(); if (!arg && t && !t.sleeping) t.wc.focus(); break;
+      case 'overlay': if (!arg && this.extPopup) { this.closeExtPopup(); break; }
+        this.overlay = !!arg; this.ui.setBackgroundColor(this.overlay ? '#00000000' : '#12151b'); this.layout(); if (!arg && t && !t.sleeping) t.wc.focus(); break;
       case 'takeover': this.setControl('human'); break;
       case 'profileOpen': if (this.profile(String(arg))) this.open({ url: 'bilby://newtab', profile: String(arg) }); break;
       case 'profileAdd': try { this.addProfile(arg); } catch (_) { /* no name */ } break;
@@ -688,6 +691,20 @@ class Manager {
       },
       removeWindow: () => {},
     });
+    // Extension pop-ups open inside the browser window, anchored under their button (like Chrome), not as separate
+    // windows: KDE closes or hides those, so the extension seemed to do nothing.
+    const ba = extensions.api && extensions.api.browserAction;
+    if (ba && typeof ba.activateClick === 'function') {
+      const original = ba.activateClick.bind(ba);
+      ba.activateClick = (details) => {
+        try {
+          const tab = details.tabId >= 0 ? ba.ctx.store.getTabById(details.tabId) : ba.ctx.store.getActiveTabOfCurrentWindow();
+          const url = tab && ba.getPopupUrl(details.extensionId, tab.id);
+          if (url) return this.openExtPopup(ses, details.extensionId, url, details.anchorRect);
+        } catch (e) { log(`extension pop-up: ${e.message}`); }
+        return original(details);       // no pop-up: the extension's own click handler runs
+      };
+    }
     const rec = { ses, extensions, uninstall: (id) => uninstallExtension(id, { session: ses, extensionsPath: dir }) };
     this.ext.set(profile, rec);
     if (!this.crxHandled) { ElectronChromeExtensions.handleCRXProtocol(this.ui.webContents.session); this.crxHandled = true; }
@@ -712,6 +729,47 @@ class Manager {
     log(`extensions (${profile}): ${ses.extensions.getAllExtensions().length} loaded`);
     this.paintUi();
     return rec;
+  }
+
+  openExtPopup(ses, extensionId, url, anchor) {
+    const same = this.extPopup && this.extPopup.extensionId === extensionId;
+    this.closeExtPopup();
+    if (same || !this.win) return;                       // a second click on the same button closes it
+    const view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      enablePreferredSizeMode: true } });
+    view.setBackgroundColor('#ffffff');
+    const pop = { extensionId, view, w: 360, h: 120, anchor: anchor || { x: 0, y: 0, width: 0, height: this.chromeHeight - 8 } };
+    this.extPopup = pop;
+    const place = () => {
+      if (this.extPopup !== pop || !this.win) return;
+      const b = this.win.getContentBounds();
+      const w = Math.min(Math.max(pop.w, 40), 800, b.width - 16), h = Math.min(Math.max(pop.h, 30), 600, b.height - 60);
+      const a = pop.anchor;
+      const x = Math.max(8, Math.min(Math.round(a.x + (a.width || 0) - w), b.width - w - 8));
+      const y = Math.round(a.y + (a.height || 0) + 6);
+      view.setBounds({ x, y, width: w, height: h });
+    };
+    pop.place = place;
+    const wc = view.webContents;
+    wc.on('preferred-size-changed', (_e, size) => { pop.w = size.width; pop.h = size.height; place(); });
+    wc.setWindowOpenHandler(({ url: u }) => { this.open({ url: u, profile: this.lastHumanProfile() }); return { action: 'deny' }; });
+    wc.on('destroyed', () => { if (this.extPopup === pop) this.closeExtPopup(); });
+    wc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') { e.preventDefault(); this.closeExtPopup(); } });
+    // The toolbar's clear backdrop covers the page while the pop-up is open, so a click anywhere else closes it.
+    this.uiCommand('overlay', true);
+    this.ui.webContents.send('extPopup', true);
+    this.win.contentView.addChildView(view);              // above the toolbar backdrop
+    place();
+    wc.loadURL(url).then(() => wc.focus()).catch((e) => log(`extension pop-up didn't load: ${e.message}`));
+  }
+
+  closeExtPopup() {
+    const pop = this.extPopup;
+    if (!pop) return;
+    this.extPopup = null;
+    try { this.win && this.win.contentView.removeChildView(pop.view); } catch (_) { /* gone */ }
+    try { if (!pop.view.webContents.isDestroyed()) pop.view.webContents.close(); } catch (_) { /* gone */ }
+    if (this.ui && !this.ui.webContents.isDestroyed()) { this.ui.webContents.send('extPopup', false); this.uiCommand('overlay', false); }
   }
 
   tabCreated(tab) {
