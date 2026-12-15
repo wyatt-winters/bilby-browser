@@ -277,7 +277,7 @@ function renderMenu() {
   const item = (cmd, label, kbd) => `<div class="row" data-c="${cmd}"><span class="grow">${label}</span><span class="kbd">${kbd || ''}</span></div>`;
   $('menuPanel').innerHTML = item('newtab', 'New tab', 'Ctrl+T') + item('private', 'New private tab', 'Ctrl+Shift+N') +
     '<div class="sep"></div>' + item('page:history', 'History', 'Ctrl+H') + item('page:bookmarks', 'Bookmarks', 'Ctrl+Shift+O') +
-    item('page:downloads', 'Downloads', 'Ctrl+J') + item('bmbar', S.showBookmarks ? 'Hide bookmarks bar' : 'Show bookmarks bar', 'Ctrl+Shift+B') +
+    item('page:downloads', 'Downloads', 'Ctrl+J') + item('bmbar', S.bookmarksMode === 'always' ? 'Bookmarks bar: new tab only' : 'Bookmarks bar: always show', 'Ctrl+Shift+B') +
     '<div class="sep"></div>' + item('find', 'Find in page', 'Ctrl+F') +
     `<div class="zoomrow"><span class="grow">Zoom</span><button class="zb" data-c="zoomOut">−</button><span style="min-width:42px;text-align:center">${z}%</span><button class="zb" data-c="zoomIn">+</button></div>` +
     '<div class="sep"></div>' + item('page:settings', 'Settings', '') + item('devtools', 'Developer tools', 'F12') + item('page:about', 'About Bilby Browser', '');

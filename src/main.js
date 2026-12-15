@@ -170,7 +170,8 @@ class Manager {
       blocked: live ? this.blocker.counts(a.wc.id) : {}, shieldsOn: s.blocking.enabled && !(host && this.blocker.allowed(host)),
       fingerprint: s.fingerprint.normalize, zoom: live ? Math.round(100 * Math.pow(1.2, a.wc.getZoomLevel())) : 100,
       downloads: this.downloads.slice(-20), bookmarks: this.store.bookmarks.data.items.slice(0, 40),
-      showBookmarks: s.showBookmarks, find: this.find,
+      showBookmarks: barMode(s.showBookmarks) === 'always' || (barMode(s.showBookmarks) === 'newtab' && /^bilby:\/\/newtab/i.test(url)),
+      bookmarksMode: barMode(s.showBookmarks), find: this.find,
     });
   }
 
@@ -198,7 +199,7 @@ class Manager {
       case 'stop': if (t) t.wc.stop(); break;
       case 'bookmark': if (t) { this.store.toggleBookmark(t.wc.getURL(), t.wc.getTitle(), t.favicon); this.paintUi(); } break;
       case 'shields': this.setShields(t, !!arg); break;
-      case 'bmbar': this.setSetting('showBookmarks', !this.settings().showBookmarks); break;
+      case 'bmbar': this.setSetting('showBookmarks', barMode(this.settings().showBookmarks) === 'always' ? 'newtab' : 'always'); break;
       case 'zoomIn': case 'zoomOut': case 'zoomReset': if (t) { const z = t.wc.getZoomLevel(); t.wc.setZoomLevel(cmd === 'zoomReset' ? 0 : Math.max(-3, Math.min(5, z + (cmd === 'zoomIn' ? 0.5 : -0.5)))); this.paintUi(); } break;
       case 'find': if (t && arg && arg.text) t.wc.findInPage(arg.text, { forward: arg.forward !== false, findNext: !!arg.next }); else if (t) { t.wc.stopFindInPage('clearSelection'); this.find = null; this.paintUi(); } break;
       case 'findClose': this.closeFind(); break;
@@ -341,9 +342,9 @@ class Manager {
 
   // Only these settings can be changed from the settings page, and only to these kinds of values.
   pageSetSetting({ key, value }) {
-    const bool = ['showBookmarks', 'humanInput', 'blocking.enabled', 'blocking.cosmetic', 'blocking.stripTrackingParams',
+    const bool = ['humanInput', 'blocking.enabled', 'blocking.cosmetic', 'blocking.stripTrackingParams',
       'blocking.autoUpdate', 'fingerprint.normalize', 'workspace.notifications'];
-    const enums = { where: ['desk', 'hidden', 'screen'], searchEngine: ENGINES.map((e) => e.id),
+    const enums = { showBookmarks: ['newtab', 'always', 'never'], where: ['desk', 'hidden', 'screen'], searchEngine: ENGINES.map((e) => e.id),
       'blocking.thirdPartyCookies': ['block-trackers', 'block-all', 'allow'] };
     let ok = false;
     if (bool.includes(key)) { value = !!value; ok = true; }
@@ -577,6 +578,8 @@ class Manager {
   }
 }
 
+// Older settings files say true/false.
+function barMode(v) { return v === true ? 'always' : v === false ? 'never' : ['always', 'newtab', 'never'].includes(v) ? v : 'newtab'; }
 function partition(profile) { return profile === PRIVATE ? 'bilby-private' : `persist:${profile}`; }
 function hostOf(u) { try { return new URL(u).hostname; } catch (_) { return ''; } }
 function keyName(input) {

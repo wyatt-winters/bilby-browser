@@ -44,7 +44,7 @@ const DEFAULTS = {
   defaultProfile: 'muse',
   startUrl: 'bilby://newtab',
   searchEngine: 'duckduckgo',
-  showBookmarks: true,
+  showBookmarks: 'newtab', // bookmarks bar: 'newtab' (only on the new tab page) | 'always' | 'never'
   sleepAfterMinutes: 10,
   humanInput: false,
   approvals: {           // "ask" | "allow" | "deny"
