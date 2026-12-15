@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Bilby</title><link rel="stylesheet" href="bilby.css"></head>
+<body class="panel">
+<div class="tabs"><button data-v="muse" class="on">Muse</button><button data-v="apps">Apps</button><button data-v="spaces">Spaces</button></div>
+<section id="muse" class="view on">
+  <div class="status"><span id="dot" class="dot"></span><span id="st">Checking Bilby OS…</span><span style="flex:1"></span><button id="newchat" title="Start a new chat">New chat</button></div>
+  <div id="log"></div>
+  <div id="askbox"></div>
+  <div class="compose">
+    <textarea id="q" placeholder="Ask Muse about this page…"></textarea>
+    <div class="row"><label class="chk"><input type="checkbox" id="share" checked> Share this page with Muse</label><button id="send" class="primary">Send</button></div>
+  </div>
+</section>
+<section id="apps" class="view">
+  <div class="grid" id="appgrid"></div>
+  <p class="muted">Each app opens in a slim window docked on the right of your browser, signed in with this profile.</p>
+</section>
+<section id="spaces" class="view">
+  <h3>Workspaces</h3><div id="spacelist"></div>
+  <div style="display:flex;gap:6px"><input id="newspace" placeholder="New workspace name" style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px"><button id="addspace">Add</button></div>
+  <p class="muted">Switching saves this window's tabs to the current workspace and opens the other one's. Pinned tabs stay put.</p>
+</section>
+<script src="sidepanel.js"></script>
+</body></html>

@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="bilby.css">
+<style>body{width:300px;padding:14px}.big{font-size:28px;font-weight:700;color:var(--gold)}.row{display:flex;align-items:center;justify-content:space-between;margin:10px 0}
+.sw{position:relative;width:44px;height:24px;border-radius:12px;background:#444;border:none;padding:0}.sw.on{background:var(--gold)}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}.sw.on::after{left:23px}
+ul{list-style:none;padding:0;margin:6px 0;max-height:160px;overflow:auto;font-size:12px;color:var(--dim)}li{display:flex;justify-content:space-between;padding:2px 0}</style></head>
+<body>
+<div class="row"><b>Bilby Shields</b><button id="sw" class="sw on" title="Shields on/off for this site"></button></div>
+<div class="muted" id="site"></div>
+<div class="row"><div><div class="big" id="count">0</div><div class="muted">trackers and ads blocked on this page</div></div></div>
+<ul id="list"></ul>
+<div class="muted" id="hint"></div>
+<button id="open" style="width:100%;margin-top:10px">Open Bilby sidebar (Alt+M)</button>
+<script src="shields.js"></script></body></html>

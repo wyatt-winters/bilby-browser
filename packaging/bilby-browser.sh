@@ -97,7 +97,7 @@ exec_chromium() {
   SRC=${BILBY_CHROMIUM_ADDONS:-/usr/share/bilby-browser/chromium}
   mkdir -p "$PROFILE" "$ADDONS"
   rm -rf "$ADDONS/theme"                  # (0.5.0 test build had a theme add-on; the theme is a policy now)
-  for d in newtab; do               # refresh the add-ons when the package updated them
+  for d in newtab bilby; do         # refresh the add-ons when the package updated them
     if ! diff -rq "$SRC/$d" "$ADDONS/$d" >/dev/null 2>&1; then rm -rf "$ADDONS/$d"; cp -r "$SRC/$d" "$ADDONS/$d"; fi
   done
   # First start: bring over the bookmarks from the previous Bilby Browser.
@@ -121,11 +121,16 @@ PY
   done
   urls=""
   for a in "$@"; do case "$a" in -*) ;; *) urls="$urls $a" ;; esac; done
+  # Muse bridge: lets the Bilby sidebar talk to Bilby OS (127.0.0.1 only; the Bilby OS token stays out of the browser).
+  BRIDGE=${BILBY_MUSE_BRIDGE:-/usr/lib/bilby-browser/muse-bridge.py}
+  if [ -f "$BRIDGE" ] && command -v setsid >/dev/null 2>&1; then
+    setsid python3 "$BRIDGE" >/dev/null 2>&1 < /dev/null &
+  fi
   export CHROME_DESKTOP=bilby-browser.desktop
   echo "bilby-browser: starting $CH $CHARGS, profile $PROFILE" >&2
   # shellcheck disable=SC2086
   exec "$CH" $CHARGS --user-data-dir="$PROFILE" --class=BilbyBrowser --name=BilbyBrowser \
-    --load-extension="$ADDONS/newtab" --disable-features=DisableLoadExtensionCommandLineSwitch \
+    --load-extension="$ADDONS/newtab,$ADDONS/bilby" --disable-features=DisableLoadExtensionCommandLineSwitch \
     --no-default-browser-check --no-first-run $args $urls
 }
 

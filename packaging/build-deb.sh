@@ -21,6 +21,7 @@ for d in /etc/chromium-browser/policies /etc/chromium/policies; do      # snap C
   install -D -m 0644 "$ROOT/packaging/chromium/policies/managed/bilby-browser.json" "$P$d/managed/bilby-browser.json"
   install -D -m 0644 "$ROOT/packaging/chromium/policies/recommended/bilby-browser.json" "$P$d/recommended/bilby-browser.json"
 done
+install -D -m 0755 "$ROOT/packaging/muse-bridge.py" "$P/usr/lib/bilby-browser/muse-bridge.py"
 install -m 0644 "$ROOT/packaging/bilby-browser.service" "$P/usr/lib/systemd/user/"
 install -m 0644 "$ROOT/packaging/bilby-browser.desktop" "$P/usr/share/applications/"
 install -m 0644 "$ROOT/src/assets/bilby-256.png" "$P/usr/share/icons/hicolor/256x256/apps/bilby-browser.png"

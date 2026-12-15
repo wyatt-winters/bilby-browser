@@ -1,0 +1,20 @@
+{
+ "manifest_version": 3,
+ "name": "Bilby",
+ "version": "0.6.0",
+ "description": "Bilby Browser's sidebar: Muse, web apps, workspaces and Shields.",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3DpyvGeyWvrgMV0ddLmW6jlZ2VEhaHu0RrHAPhaE0lgGLxUuRq/b50T6eMXpIqAMMIPHvBpJTKugejtHnoTxSQYp+HApqal79ZAeBwKSqMd6XropfEMDl4MpIWBXZtcVLG0tg0nYsTofnP5FHKMnoKyxbJkuTKRiKEJhPu52OIdGLtSyrXgXRTEUIhsc7FIeGCqDVe2L4pGjWbC/2/jCO5BPu9KRBrzQfwEp34wOqHXTsY8BBziunfuBCV4V8BvH0WbMvo8vFmy13pgK1/wObiZrjFC25YqSi344v7Y+KabtA7oQMaAPuAY0TaYE1+r8z+p27RK/3r7ALOuTh/jzgQIDAQAB",
+ "minimum_chrome_version": "116",
+ "icons": { "48": "bilby-48.png", "128": "bilby-128.png" },
+ "background": { "service_worker": "background.js" },
+ "side_panel": { "default_path": "sidepanel.html" },
+ "action": { "default_title": "Bilby Shields", "default_popup": "shields.html", "default_icon": { "48": "bilby-48.png" } },
+ "commands": {
+  "open-bilby": { "suggested_key": { "default": "Alt+M" }, "description": "Open the Bilby sidebar" }
+ },
+ "permissions": ["sidePanel", "storage", "tabs", "scripting", "contextMenus", "webNavigation",
+                 "declarativeNetRequest", "declarativeNetRequestFeedback"],
+ "host_permissions": ["<all_urls>"],
+ "declarative_net_request": { "rule_resources": [ { "id": "trackers", "enabled": true, "path": "rules/trackers.json" } ] },
+ "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:8791" }
+}
