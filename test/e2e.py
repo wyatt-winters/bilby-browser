@@ -273,6 +273,14 @@ def run_extras(b, base, tmp, srv):
     except urllib.error.HTTPError as e:
         code = e.code
     check("web page origin: refused even with the token", code == 403)
+    h = json.loads(urllib.request.urlopen(f"{b.base}/v1/health").read())
+    check("health answers without the token (version only)", h.get("ok") is True and set(h) == {"ok", "version"}, h)
+    req = urllib.request.Request(f"{b.base}/v1/health", headers={"Origin": "https://evil.example"})
+    try:
+        urllib.request.urlopen(req); code = 200
+    except urllib.error.HTTPError as e:
+        code = e.code
+    check("health refused to web pages", code == 403)
     r = b.call("logs.network", n=200)
     check("network log available", r.get("ok") and len(r["entries"]) > 0)
     two = b.call("tabs.open", url=f"{base}/form", profile="second")

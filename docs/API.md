@@ -8,7 +8,7 @@ token gives **401**.
 
 **Transport:**
 * HTTP: `POST /v1/call` with `{"method": "page.snapshot", "params": {...}}`, or `POST /v1/page.snapshot`
-  with the params as the body. `GET /v1/health` returns `{ok, version}`.
+  with the params as the body. `GET /v1/health` returns `{ok, version}` and is the only call that works without the token (never with an Origin header).
 * WebSocket: `ws://127.0.0.1:8790/v1/ws` (same header). Send `{"id": 1, "method": "...", "params": {...}}`,
   get back `{"id": 1, "result": {...}}` or `{"id": 1, "error": {code, message, status}}`. Pushed events
   arrive as `{"event": name, "data": {...}}`: `hello`, `control`, `approval`, `dialog`, `download`,

@@ -1,4 +1,4 @@
-# Bilby Browser 0.4.1
+# Bilby Browser 0.4.2
 
 The browser Muse drives: real Chromium (Electron 45 / Chromium 156) with a local control API, ad and
 tracker blocking built in, and a window Wyatt can watch and take over.
@@ -71,11 +71,15 @@ A dark, Brave-style browser with Bilby's own touches:
 
 ```bash
 cd ~/Downloads
-sudo apt install ./bilby-browser_0.4.1_amd64.deb
+sudo apt install ./bilby-browser_0.4.2_amd64.deb
 systemctl --user enable --now bilby-browser.service
 ```
 
-It runs as a background service, so it's there whenever Muse needs it, and comes back if it crashes.
+It runs as a background service (`bilby-browser --service`), so it's there whenever Muse needs it, and comes
+back if it crashes. It never needs your own session's display: on Muse's desk when that desk is really running,
+otherwise on an invisible display (Xvfb), and it moves onto the desk within about 10 seconds of the desk
+turning on. If it can't start at all, systemd stops trying after 6 attempts in 5 minutes instead of looping.
+`curl http://127.0.0.1:8790/v1/health` answers `{"ok":true,"version":…}` without the token.
 * **Where the window shows** (`"where"` in `~/.config/bilby-browser/settings.json`):
   * `desk` (default): on Muse's desk when that's on, otherwise on an invisible display.
   * `hidden`: always invisible.

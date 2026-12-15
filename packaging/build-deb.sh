@@ -13,6 +13,7 @@ rm -f "$O/resources/default_app.asar"
 cp -a "$ROOT/package.json" "$ROOT/src" "$ROOT/lists" "$ROOT/test" "$O/resources/app/"
 ( cd "$O/resources/app" && npm install --omit=dev --no-audit --no-fund --ignore-scripts >/dev/null 2>&1 )
 install -m 0755 "$ROOT/packaging/bilby-browser.sh" "$P/usr/bin/bilby-browser"
+install -D -m 0755 "$ROOT/packaging/bilby-service.py" "$P/usr/lib/bilby-browser/bilby-service.py"
 install -m 0644 "$ROOT/packaging/bilby-browser.service" "$P/usr/lib/systemd/user/"
 install -m 0644 "$ROOT/packaging/bilby-browser.desktop" "$P/usr/share/applications/"
 install -m 0644 "$ROOT/src/assets/bilby-256.png" "$P/usr/share/icons/hicolor/256x256/apps/bilby-browser.png"
@@ -25,8 +26,7 @@ Package: bilby-browser
 Version: $VER
 Architecture: amd64
 Maintainer: Wyatt Winters <wyatt@saddleupai.com>
-Depends: libnss3, libgtk-3-0t64 | libgtk-3-0, libgbm1, libasound2t64 | libasound2, libxkbcommon0, libsecret-tools, python3
-Recommends: xvfb
+Depends: libnss3, libgtk-3-0t64 | libgtk-3-0, libgbm1, libasound2t64 | libasound2, libxkbcommon0, libsecret-tools, python3, xvfb, xauth
 Section: web
 Priority: optional
 Description: Bilby Browser: an agent-first Chromium browser for Muse

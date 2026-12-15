@@ -2,11 +2,17 @@
 Description=Bilby Browser (Muse's own browser; API on 127.0.0.1:8790)
 PartOf=graphical-session.target
 After=graphical-session.target
+# If it can't start, stop after 6 tries in 5 minutes instead of looping forever.
+StartLimitIntervalSec=300
+StartLimitBurst=6
 
 [Service]
-ExecStart=/usr/bin/bilby-browser
-Restart=on-failure
+# On Muse's desk when it's on, otherwise on an invisible display (Xvfb); moves to the desk when it turns on.
+# It never needs your session's display, so DISPLAY/WAYLAND_DISPLAY don't have to be imported.
+ExecStart=/usr/bin/bilby-browser --service
+Restart=always
 RestartSec=3
+TimeoutStopSec=15
 Nice=2
 
 [Install]

@@ -468,9 +468,11 @@ function startApi(m, { version, headless }) {
   // ---- transport -----------------------------------------------------------------------------
   const server = http.createServer(async (req, res) => {
     const send = (status, obj) => { const b = JSON.stringify(obj); res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(b); };
-    if (!authed(req)) return send(req.headers.origin ? 403 : 401, { ok: false, error: { code: 'unauthorized', message: 'bearer token required; browser origins are refused' } });
     const url = new URL(req.url, 'http://x');
-    if (req.method === 'GET' && url.pathname === '/v1/health') return send(200, { ok: true, version });
+    // Health is the one thing answered without the token (just "up" and the version), so a plain curl can check
+    // the service. Web pages still get nothing: any request with an Origin header is refused.
+    if (req.method === 'GET' && url.pathname === '/v1/health' && !req.headers.origin) return send(200, { ok: true, version });
+    if (!authed(req)) return send(req.headers.origin ? 403 : 401, { ok: false, error: { code: 'unauthorized', message: 'bearer token required; browser origins are refused' } });
     if (req.method !== 'POST' || !url.pathname.startsWith('/v1/')) return send(404, { ok: false, error: { code: 'not_found' } });
     let body = '';
     for await (const chunk of req) { body += chunk; if (body.length > 5e6) return send(413, { ok: false, error: { code: 'too_large' } }); }
