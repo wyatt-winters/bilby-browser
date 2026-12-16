@@ -19,6 +19,8 @@ const TYPES = {
 
 // Google's own sites (sign-in hands the session across these): same browser identity everywhere, cookies untouched.
 const GOOGLE_HOST = /(^|\.)(google\.[a-z]{2,3}(\.[a-z]{2})?|youtube\.com|gmail\.com)$/i;
+// Google apps that only work as Chrome (Meet's calls fail when it thinks it's Firefox): they keep the Chrome identity.
+const CHROME_APP = /^meet\.google\.com$/i;
 const hostOfUrl = (u) => { try { return new URL(u).hostname; } catch (_) { return ''; } };
 
 class Blocker {
@@ -137,7 +139,7 @@ class Blocker {
           return cb({});
         }
         if (!s.enabled || !/^https?:|^wss?:/.test(details.url)) return cb({});
-        if (/^accounts\.google\./.test(hostOfUrl(this.topUrl.get(id) || ''))) return cb({});   // never break Google sign-in
+        if (/^(accounts|meet)\.google\./.test(hostOfUrl(this.topUrl.get(id) || ''))) return cb({});   // never break Google sign-in or a Meet call
         const host = this.pageHost(id, details);
         if (host && this.allowed(host)) return cb({});
         const source = this.topUrl.get(id) || details.referrer || details.url;
@@ -157,7 +159,8 @@ class Blocker {
 
     // Cross-site cookies: "block-all" strips them from every cross-site subresource.
     ses.webRequest.onBeforeSendHeaders((details, cb) => {
-      if (this.googleUA && GOOGLE_HOST.test(hostOfUrl(details.url))) {    // see tab.js: Google sites see Firefox
+      const onMeet = CHROME_APP.test(hostOfUrl(details.resourceType === 'mainFrame' ? details.url : (this.topUrl.get(details.webContentsId) || '')));
+      if (this.googleUA && !onMeet && GOOGLE_HOST.test(hostOfUrl(details.url))) {    // see tab.js: Google sites see Firefox (not Meet)
         const h = {};
         for (const [k, v] of Object.entries(details.requestHeaders)) if (!/^sec-ch-ua/i.test(k) && k.toLowerCase() !== 'user-agent') h[k] = v;
         h['User-Agent'] = this.googleUA;
@@ -227,4 +230,5 @@ function stripParams(url) {
 }
 
 Blocker.GOOGLE_HOST = GOOGLE_HOST;
+Blocker.CHROME_APP = CHROME_APP;
 module.exports = { Blocker, stripParams };
