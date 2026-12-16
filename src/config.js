@@ -11,8 +11,8 @@ const HOME = os.homedir();
 //   Wyatt's ("mine", started from the app menu): on his own screen, no API, his own sign-ins and extensions.
 // Each keeps its own data, so they never share cookies. Wyatt's lives in a "mine" folder inside the same
 // places, which Muse's file guard already keeps Muse out of.
-// On a Mac there's only Wyatt's copy (Muse's agent copy lives on the Linux desk).
-const MINE = process.env.BILBY_BROWSER_MODE === 'mine' || process.argv.includes('--mine') || process.platform === 'darwin';
+// On a Mac or Windows PC there's only Wyatt's copy (Muse's agent copy lives on the Linux desk).
+const MINE = process.env.BILBY_BROWSER_MODE === 'mine' || process.argv.includes('--mine') || process.platform === 'darwin' || process.platform === 'win32';
 const BASE_DATA = process.env.BILBY_BROWSER_DATA || path.join(HOME, '.local/share/bilby-browser');
 const BASE_CONF = process.env.BILBY_BROWSER_CONFIG || path.join(HOME, '.config/bilby-browser');
 const DATA = MINE ? path.join(BASE_DATA, 'mine') : BASE_DATA;

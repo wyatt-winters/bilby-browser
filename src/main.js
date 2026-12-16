@@ -23,7 +23,8 @@ const PAGES = path.join(__dirname, 'pages');
 const ASSETS = path.join(__dirname, 'assets');
 const INTERNAL = new Set(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'about', 'extensions']);
 const MINE = config.MINE;
-const MAC = process.platform === 'darwin';            // Wyatt's own copy: his screen, no API, extensions
+const MAC = process.platform === 'darwin';
+const WIN = process.platform === 'win32';            // Wyatt's own copy: his screen, no API, extensions
 const PRIVATE = 'private';
 const SIDE_PANEL_WIDTH = 400;
 const GOOGLE_UA = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';   // Google sign-in only (tab.js)
@@ -87,13 +88,14 @@ class Manager {
     this.find = null;
     const major = process.versions.chrome.split('.')[0];
     this.userAgent = MAC ? `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
+      : WIN ? `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
       : `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
     // Google sign-in refuses browsers it can't identify, so Bilby presents itself as the Chrome it's built on.
     this.googleUA = GOOGLE_UA;
     this.uaMetadata = {
       brands: [{ brand: 'Chromium', version: major }, { brand: 'Google Chrome', version: major }, { brand: 'Not)A;Brand', version: '99' }],
       fullVersionList: [{ brand: 'Chromium', version: process.versions.chrome }, { brand: 'Google Chrome', version: process.versions.chrome }, { brand: 'Not)A;Brand', version: '99.0.0.0' }],
-      platform: MAC ? 'macOS' : 'Linux', platformVersion: MAC ? '15.0.0' : '', architecture: MAC ? 'arm' : 'x86', model: '', mobile: false, bitness: '64', wow64: false,
+      platform: MAC ? 'macOS' : WIN ? 'Windows' : 'Linux', platformVersion: MAC ? '15.0.0' : WIN ? '15.0.0' : '', architecture: MAC ? 'arm' : 'x86', model: '', mobile: false, bitness: '64', wow64: false,
     };
   }
 
@@ -1180,7 +1182,7 @@ class Manager {
     this.showTab(a);
   }
   museServiceCtl(action) {
-    if (MAC) return Promise.resolve(true);                // no Muse desk service on a Mac
+    if (MAC || WIN) return Promise.resolve(true);         // no Muse desk service on a Mac or Windows PC
     return new Promise((resolve) => execFile('systemctl', ['--user', action, 'bilby-browser.service'], { timeout: 15000 }, (err) => resolve(!err)));
   }
   async museConnect() {
@@ -1292,7 +1294,7 @@ class Manager {
   userName() {
     if (this.tide.userName) return this.tide.userName;
     let full = '';
-    try { full = require('child_process').execFileSync(MAC ? 'id' : 'getent', MAC ? ['-F'] : ['passwd', require('os').userInfo().username], { timeout: 2000 }).toString().trim(); } catch (_) { /* none */ }
+    try { if (WIN) throw new Error('no getent'); full = require('child_process').execFileSync(MAC ? 'id' : 'getent', MAC ? ['-F'] : ['passwd', require('os').userInfo().username], { timeout: 2000 }).toString().trim(); } catch (_) { /* none */ }
     if (!MAC) full = (full.split(':')[4] || '').split(',')[0];
     const first = (full.trim().split(/\s+/)[0] || require('os').userInfo().username || 'there');
     return first.charAt(0).toUpperCase() + first.slice(1);
