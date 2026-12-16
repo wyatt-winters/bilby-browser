@@ -17,6 +17,8 @@ const READ_ONLY = new Set(['browser.status', 'tabs.list', 'page.snapshot', 'page
   'page.screenshot', 'page.state', 'logs.console', 'logs.network', 'blocker.stats', 'downloads.list', 'vault.list',
   'profiles.list', 'settings.get', 'page.waitFor', 'page.waitIdle']);
 
+const NO_TAB = 'No tab of yours is open yet. Open a page first with browser_open (give it a url); it opens a tab for you.';
+
 class ApiError extends Error { constructor(code, message, status = 400) { super(message); this.code = code; this.status = status; } }
 
 function startApi(m, { version, headless, token: tokenIn, port: portIn }) {
@@ -101,9 +103,11 @@ function startApi(m, { version, headless, token: tokenIn, port: portIn }) {
   function tabFor(p) {
     // In Wyatt's own browser Muse only ever touches his own (Bilby profile) tabs, never Wyatt's.
     const id = m.mine && p.tab == null ? m.museTabId() : p.tab;
-    if (m.mine && id == null) throw new ApiError('no_such_tab', 'You have no tab open in Wyatt\'s browser yet: open one with tabs.open', 404);
+    // No tab yet: page tools never open one themselves (only opening a page does), and the message names the one
+    // tool that fixes it. (Muse's tools: browser_open; API clients: page.navigate or tabs.open.)
+    if (id == null && (m.mine || !m.tabs.get(m.active))) throw new ApiError('no_tab', NO_TAB, 404);
     const t = m.tab(id);
-    if (!t) throw new ApiError('no_such_tab', id == null ? 'no tab is open' : `no tab ${id}`, 404);
+    if (!t) throw new ApiError('no_such_tab', id == null ? NO_TAB : `Tab ${id} isn't open (it may have been closed). List your tabs with browser_tabs, or open a page with browser_open.`, 404);
     if (m.mine && t.profile !== m.museProfile()) throw new ApiError('wyatt_tab', 'That is one of Wyatt\'s own tabs. You can only use your tabs (the Bilby swell); open one with tabs.open.', 403);
     if (m.mine) m.museShow(t);
     return t;
@@ -173,8 +177,13 @@ function startApi(m, { version, headless, token: tokenIn, port: portIn }) {
     'tabs.switch': async (p) => { const t = tabFor(p); m.showTab(t); return envelope(t, null); },
 
     'page.navigate': async (p) => {
-      const t = tabFor(p);
       if (!p.url) throw new ApiError('bad_params', 'url is required');
+      // Opening a page with no tab of your own yet just opens one (same as tabs.open), and says so.
+      if (p.tab == null && (m.mine ? m.museTabId() == null : !m.tabs.get(m.active))) {
+        const env = await methods['tabs.open']({ url: p.url, wait: p.wait, timeout: p.timeout });
+        return { ...env, openedTab: true };
+      }
+      const t = tabFor(p);
       if (/^bilby:/i.test(p.url)) throw new ApiError('internal_page', 'Bilby Browser\'s own pages are for Wyatt only');
       const b = await before(t);
       let error = null;
