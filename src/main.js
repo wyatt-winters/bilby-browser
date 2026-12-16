@@ -106,6 +106,10 @@ class Manager {
     const toTab = (e, url) => {
       url = (e && e.url) || url;
       if (!/^https:\/\/accounts\.google\.com\//.test(url || '')) return;
+      // Only the panel's own page moving to sign-in. Google sites also load accounts.google.com in hidden frames
+      // (RotateCookiesPage, CheckCookie) to keep you signed in: those stay where they are.
+      if (e && e.isMainFrame === false) return;
+      if (/\/(RotateCookiesPage|CheckCookie|ServiceLoginAuth\/iframe|o\/oauth2\/iframe)/.test(url)) return;
       e.preventDefault();
       let back = ''; try { back = new URL(wc.getURL()).hostname; } catch (_) { /* blank */ }
       if (this.signInTab && this.tabs.has(this.signInTab.id) && Date.now() - this.signInTab.at < 3000) return;  // one tab per sign-in
