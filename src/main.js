@@ -301,8 +301,8 @@ class Manager {
       swells: this.swellList(), split: this.split, theme: this.tide.theme, rail: this.tide.rail, panelW: this.sidePanel ? this.panelWidth((this.win ? this.win.getContentBounds().width : 1200) - this.rect.x) : 0,
       userName: this.userName(),
       museAccounts: MINE ? { list: (this.tide.museAccounts || []).map(({ id, label }) => ({ id, label })), active: this.museAccount().id } : null,
-      docks: MINE ? ['muse', 'messages', 'slack'].map((id) => { const d = this.docks && this.docks.get(id); return { id, name: d ? d.name : ({ slack: 'Slack', muse: 'Muse' })[id] || 'Messages',
-        unread: d ? d.unread : 0, dot: d ? d.dot : false, mobile: !!(d && d.mobile), loaded: !!(d && d.loaded), open: !!(this.sidePanel && this.sidePanel.app === id),
+      docks: MINE ? this.dockList().map(({ id, name, url }) => { const d = this.docks && this.docks.get(id); return { id, name, url: url || null,
+        unread: d ? d.unread : 0, dot: d ? d.dot : false, mobile: !!(d && d.mobile), loaded: !!(d && d.loaded), started: !!d, open: !!(this.sidePanel && this.sidePanel.app === id),
         items: d ? d.items.map(({ id: i, title, body, time, seen }) => ({ id: i, title, body, time, seen })) : [] }; }) : [],
     });
   }
@@ -330,6 +330,8 @@ class Manager {
       case 'museConnect': this.museConnect(); break;
       case 'museDisconnect': this.museDisconnect(); break;
       case 'museAccount': this.museAccountOp(arg); break;
+      case 'dockAdd': this.dockAdd(arg); break;
+      case 'dockRemove': this.dockRemove(String(arg)); break;
       case 'userName': this.setUserName(arg); break;
       case 'newSwell': { const colors = ['#2DE1FF', '#FF6B5E', '#f2b632', '#34d399', '#a78bfa', '#ff8be8']; this.swells.push({ id: 'w' + Date.now().toString(36), name: String(arg || `Swell ${this.swells.length + 1}`).slice(0, 40), color: colors[this.swells.length % colors.length], collapsed: false, keep: true }); this.save(); this.paintUi(); break; }
       case 'split': this.splitWith(Number(arg)); break;
@@ -1221,7 +1223,9 @@ class Manager {
       // Muse (muse.ai): each Muse account Wyatt signs in to lives in its own storage, so he can switch, add or sign out.
       muse: { name: 'Muse', url: process.env.BILBY_MUSE_URL || 'https://muse.ai/', own: true },
     };
-    const cfg = APPS[id];
+    const custom = this.dockList().find((a) => a.id === id);
+    if (!custom) return null;                                   // removed from the dock
+    const cfg = APPS[id] || { name: custom.name, url: custom.url };
     this.docks = this.docks || new Map();
     if (!MINE || !cfg || this.docks.has(id) || !this.win) return this.docks.get(id);
     const profile = this.settings().defaultProfile;
@@ -1294,6 +1298,40 @@ class Manager {
     return first.charAt(0).toUpperCase() + first.slice(1);
   }
   setUserName(n) { this.tide.userName = String(n || '').trim().slice(0, 40) || null; this.save(); this.paintUi(); }
+
+  // ---- the dock (under the shore): which web apps are in it ----
+  dockList() {
+    if (!Array.isArray(this.tide.dockApps)) this.tide.dockApps = [{ id: 'muse' }, { id: 'messages' }, { id: 'slack' }];
+    const NAMES = { muse: 'Muse', messages: 'Messages', slack: 'Slack' };
+    return this.tide.dockApps.map((a) => ({ ...a, name: a.name || NAMES[a.id] || a.id }));
+  }
+  dockAdd(arg) {
+    let url = String((arg && arg.url) || '').trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    let host = '';
+    try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) return; host = u.hostname.replace(/^www\./, ''); } catch (_) { return; }
+    const name = String((arg && arg.name) || '').trim().slice(0, 30) || host.split('.')[0].replace(/^./, (c) => c.toUpperCase());
+    this.dockList();
+    // The built-in ones come back as themselves (Muse keeps its accounts, Messages/Slack their extras).
+    const builtIn = { 'muse.ai': 'muse', 'messages.google.com': 'messages', 'app.slack.com': 'slack', 'slack.com': 'slack' }[host];
+    if (builtIn && !this.tide.dockApps.some((x) => x.id === builtIn)) { this.tide.dockApps.push({ id: builtIn }); this.save(); this.openDock(builtIn, true); return; }
+    const id = 'app-' + Date.now().toString(36);
+    this.tide.dockApps.push({ id, name, url });
+    this.save();
+    this.openDock(id, true);
+  }
+  dockRemove(id) {
+    const d = this.docks && this.docks.get(id);
+    if (d) {
+      if (this.sidePanel && this.sidePanel.app === id) this.closeSidePanel(true);
+      try { d.view.webContents.close(); } catch (_) { /* gone */ }
+      this.docks.delete(id);
+    }
+    this.dockList();
+    this.tide.dockApps = this.tide.dockApps.filter((a) => a.id !== id);
+    this.save(); this.paintUi();
+  }
 
   // ---- Muse accounts (the docked Muse): switch, add, sign out ----
   museAccount() {
@@ -1557,7 +1595,7 @@ app.whenReady().then(async () => {
   const n = m.restore();
   if (MINE) {
     log(`ready: your own copy, ${n} tab(s) restored${m.tide.muse ? ', connecting Muse' : ''}`);
-    setTimeout(() => { m.initDock('messages'); m.initDock('slack'); }, 2500);
+    setTimeout(() => { for (const a of m.dockList()) if (a.id !== 'muse') m.initDock(a.id); }, 2500);   // so new messages show
     if (m.tide.muse) m.museConnect();
   }
   else {

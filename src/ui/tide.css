@@ -295,3 +295,8 @@ body.slim .dock .acctbtn{display:none}
 .askrow{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 .askrow button{height:32px;padding:0 14px;border-radius:var(--r1);border:1px solid var(--line2);color:var(--text)}
 .askrow .primary{background:var(--teal);color:#0B1226;border-color:var(--teal);font-weight:600}
+
+.dock .adddock{display:flex;align-items:center;gap:9px;width:100%;height:34px;margin-top:8px;padding:0 11px;border-radius:var(--r2);border:1px dashed var(--line2);color:var(--dim);font-size:12.5px;transition:all .2s}
+.dock .adddock:hover{color:var(--text);border-color:#2DE1FF77;background:#2DE1FF0a} .dock .adddock svg{width:14px;height:14px}
+body.slim .dock .adddock span{display:none} body.slim .dock .adddock{justify-content:center;padding:0}
+.dock .appic text{font-family:"InterB",system-ui}

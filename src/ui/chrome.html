@@ -701,7 +701,7 @@ function renderRail() {
   shore.append(add);
   dropZone(shore, (id) => B.send('move', { id, before: null, swell: null, pinned: false }));
   sea.append(shore);
-  if ((S.docks || []).length) sea.append(dockEl(S.docks));
+  if (S.mine) sea.append(dockEl(S.docks || []));
   const on = sea.querySelector('.wave.on');
   if (on && renderRail.lastActive !== S.active) { on.scrollIntoView({ block: 'nearest' }); renderRail.lastActive = S.active; }
   $('splitBtn').classList.toggle('on', !!(S.split && (S.split.a === S.active || S.split.b === S.active)));
@@ -720,28 +720,33 @@ function dockEl(docks) {
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + 'm' : Math.round(s / 3600) + 'h'; };
   d.innerHTML = '<div class="shorelabel">Docked</div>' + docks.map((m) => {
     const fresh = (m.items || []).filter((x) => !x.seen);
-    const ic = DOCK_ICONS[m.id] || DOCK_ICONS.messages;
+    const hue = [...(m.name || '?')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+    const ic = DOCK_ICONS[m.id] || [`linear-gradient(135deg,hsl(${hue} 80% 62%),hsl(${(hue + 50) % 360} 80% 52%))`,
+      `<text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="700" fill="#0B1226" stroke="none" font-family="InterB,system-ui">${esc((m.name || '?')[0].toUpperCase())}</text>`];
     return `<div class="app${m.open ? ' on' : ''}" data-app="${m.id}" title="${esc(m.name)}: open in the side panel"><span class="appic" style="background:${ic[0]}"><svg viewBox="0 0 24 24">${ic[1]}</svg></span>
-      <span class="t">${esc(m.name)}${m.id === 'muse' && S.museAccounts ? `<span class="acct"> · ${esc((S.museAccounts.list.find((a) => a.id === S.museAccounts.active) || {}).label || '')}</span>` : ''}</span>${m.id === 'muse' ? '<button class="acctbtn" title="Muse accounts: switch, add, sign out"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>' : ''}${m.unread ? `<b class="unread">${m.unread}</b>` : m.dot ? '<b class="unread dot"></b>' : m.loaded ? '' : '<span class="sub">loading…</span>'}</div>
+      <span class="t">${esc(m.name)}${m.id === 'muse' && S.museAccounts ? `<span class="acct"> · ${esc((S.museAccounts.list.find((a) => a.id === S.museAccounts.active) || {}).label || '')}</span>` : ''}</span>${m.id === 'muse' ? '<button class="acctbtn" title="Muse accounts: switch, add, sign out"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>' : ''}${m.unread ? `<b class="unread">${m.unread}</b>` : m.dot ? '<b class="unread dot"></b>' : m.loaded || !m.started ? '' : '<span class="sub">loading…</span>'}</div>
       ${fresh.slice(0, 3).map((x) => `<div class="text" data-app="${m.id}" data-m="${x.id}" title="Open this conversation"><div class="who"><b>${esc(x.title)}</b><span>${ago(x.time)}</span></div><div class="body">${esc(x.body)}</div></div>`).join('')}`;
-  }).join('');
+  }).join('') + `<button class="adddock" title="Put any web app in the dock (it opens in the side panel)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add to dock</span></button>`;
+  d.querySelector('.adddock').onclick = () => askText('Web address of the app to dock (e.g. gmail.com, chatgpt.com)', '', (url) =>
+    askText('Name for it in the dock (leave as is to use the site name)', '', (name) => B.send('dockAdd', { url, name }), true), false, 300);
   for (const a of d.querySelectorAll('.app')) {
     a.onclick = (e) => { if (e.target.closest('.acctbtn')) { const r = e.target.closest('.acctbtn').getBoundingClientRect(); return museAccountsMenu(r.left, r.bottom + 4); } B.send('dock', a.dataset.app); };
     a.oncontextmenu = (e) => { e.preventDefault(); if (a.dataset.app === 'muse') return museAccountsMenu(e.clientX, e.clientY); const m = docks.find((x) => x.id === a.dataset.app);
       ctxMenu([{ label: m.mobile ? 'Use the desktop layout' : 'Use the phone layout (fits the panel)', run: () => B.send('dockLayout', { app: m.id, mobile: !m.mobile }) },
-        { label: m.open ? 'Close the panel' : 'Open in the panel', run: () => B.send('dock', m.id) }], e.clientX, e.clientY); };
+        { label: m.open ? 'Close the panel' : 'Open in the panel', run: () => B.send('dock', m.id) },
+        '-', { label: `Remove ${m.name} from the dock`, run: () => B.send('dockRemove', m.id) }], e.clientX, e.clientY); };
   }
   for (const t of d.querySelectorAll('.text')) t.onclick = () => B.send('dockOpen', { app: t.dataset.app, id: Number(t.dataset.m) });
   return d;
 }
 
-function askText(title, value, done) {
+function askText(title, value, done, allowEmpty, max) {
   closePanels();
   const p = $('askPanel');
-  $('askTitle').textContent = title; $('askIn').value = value || '';
+  $('askTitle').textContent = title; $('askIn').value = value || ''; $('askIn').maxLength = max || 40;
   p.classList.add('open'); document.body.classList.add('overlay'); B.send('overlay', true);
   $('askIn').focus(); $('askIn').select();
-  const finish = (ok) => { const v = $('askIn').value.trim(); closePanels(); if (ok && v) done(v); };
+  const finish = (ok) => { const v = $('askIn').value.trim(); closePanels(); if (ok && (v || allowEmpty)) setTimeout(() => done(v), 0); };
   $('askOk').onclick = () => finish(true); $('askNo').onclick = () => finish(false);
   $('askIn').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
 }
@@ -756,6 +761,7 @@ function museAccountsMenu(x, y) {
     { label: 'Sign in to another Muse account', run: () => B.send('museAccount', { op: 'add' }) },
     { label: `Rename "${cur.label}"`, run: () => askText('Name for this Muse account', cur.label, (n) => B.send('museAccount', { op: 'rename', label: n })) },
     { label: `Sign out of "${cur.label}"`, run: () => B.send('museAccount', { op: 'signout' }) },
+    '-', { label: 'Remove Muse from the dock', run: () => B.send('dockRemove', 'muse') },
   ], x, y);
 }
 
