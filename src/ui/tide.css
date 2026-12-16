@@ -275,3 +275,10 @@ body.slim #railHead .wavemark{display:none}
 #panelGrip{position:fixed;width:6px;background:var(--bg);bottom:0;display:none;z-index:2;cursor:col-resize}
 #panelGrip::before{content:"";position:absolute;left:2px;top:45%;height:56px;width:2px;border-radius:2px;background:var(--line2);transition:background .2s}
 #panelGrip:hover::before,body.dragging #panelGrip::before{background:var(--teal);box-shadow:0 0 10px var(--teal)}
+
+/* Mac: the window's own red/yellow/green buttons sit in the rail's top-left corner */
+body.mac #winctl{display:none!important}
+body.mac #railHead{padding-left:84px}
+body.mac #railHead #word{display:none}
+body.mac.slim #railHead{padding:34px 0 0;height:84px;justify-content:center}
+body.mac.railhidden #toolbar{padding-left:84px}

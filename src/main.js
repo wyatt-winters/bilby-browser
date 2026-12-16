@@ -22,7 +22,8 @@ const HEADLESS = argv.includes('--headless') || process.env.BILBY_BROWSER_HEADLE
 const PAGES = path.join(__dirname, 'pages');
 const ASSETS = path.join(__dirname, 'assets');
 const INTERNAL = new Set(['newtab', 'history', 'bookmarks', 'downloads', 'settings', 'about', 'extensions']);
-const MINE = config.MINE;            // Wyatt's own copy: his screen, no API, extensions
+const MINE = config.MINE;
+const MAC = process.platform === 'darwin';            // Wyatt's own copy: his screen, no API, extensions
 const PRIVATE = 'private';
 const SIDE_PANEL_WIDTH = 400;
 const GOOGLE_UA = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';   // Google sign-in only (tab.js)
@@ -85,13 +86,14 @@ class Manager {
     this.findOpen = false;
     this.find = null;
     const major = process.versions.chrome.split('.')[0];
-    this.userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+    this.userAgent = MAC ? `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
+      : `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
     // Google sign-in refuses browsers it can't identify, so Bilby presents itself as the Chrome it's built on.
     this.googleUA = GOOGLE_UA;
     this.uaMetadata = {
       brands: [{ brand: 'Chromium', version: major }, { brand: 'Google Chrome', version: major }, { brand: 'Not)A;Brand', version: '99' }],
       fullVersionList: [{ brand: 'Chromium', version: process.versions.chrome }, { brand: 'Google Chrome', version: process.versions.chrome }, { brand: 'Not)A;Brand', version: '99.0.0.0' }],
-      platform: 'Linux', platformVersion: '', architecture: 'x86', model: '', mobile: false, bitness: '64', wow64: false,
+      platform: MAC ? 'macOS' : 'Linux', platformVersion: MAC ? '15.0.0' : '', architecture: MAC ? 'arm' : 'x86', model: '', mobile: false, bitness: '64', wow64: false,
     };
   }
 
@@ -147,9 +149,11 @@ class Manager {
   createWindow() {
     const icon = nativeImage.createFromPath(path.join(ASSETS, 'bilby-256.png'));
     // No system title bar by default: the tab strip is the top of the window, with our own window buttons.
-    this.frameless = this.settings().titleBar !== 'system';
+    this.frameless = MAC || this.settings().titleBar !== 'system';
     this.win = new BaseWindow({ width: 1440, height: 920, minWidth: 640, minHeight: 420, show: true, title: 'Bilby Browser',
-      backgroundColor: '#0c0e12', icon, frame: !this.frameless });
+      backgroundColor: '#0c0e12', icon,
+      // Mac: no title bar, the red/yellow/green buttons float over the rail's top corner
+      ...(MAC ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 18 } } : { frame: !this.frameless }) });
     // The toolbar is our own local file. In Wyatt's copy its preload also draws the extension buttons, which
     // needs the extensions library, so that preload isn't sandboxed (context isolation stays on).
     this.ui = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'ui/preload.js'), contextIsolation: true, sandbox: !MINE,
@@ -290,7 +294,7 @@ class Manager {
       downloads: this.downloads.slice(-20), bookmarks: this.store.bookmarks.data.items.slice(0, 40),
       showBookmarks: barMode(s.showBookmarks) === 'always' || (barMode(s.showBookmarks) === 'newtab' && /^bilby:\/\/newtab/i.test(url)),
       bookmarksMode: barMode(s.showBookmarks), find: this.find, mine: MINE,
-      frameless: this.frameless, maximized: !!(this.win && this.win.isMaximized()), focused: !!(this.win && this.win.isFocused()),
+      frameless: this.frameless, mac: MAC, maximized: !!(this.win && this.win.isMaximized()), focused: !!(this.win && this.win.isFocused()),
       extensions: !!(a && a.extensible), partition: a ? partition(a.profile) : "", profile: a ? a.profile : this.settings().defaultProfile,
       profiles: this.profileState(), sidePanel: this.sidePanel ? this.sidePanel.name : null,
       muse: MINE ? { ...(this.museState || {}), connected: !!this.museApi } : { connected: true, own: true },
@@ -1168,6 +1172,7 @@ class Manager {
     this.showTab(a);
   }
   museServiceCtl(action) {
+    if (MAC) return Promise.resolve(true);                // no Muse desk service on a Mac
     return new Promise((resolve) => execFile('systemctl', ['--user', action, 'bilby-browser.service'], { timeout: 15000 }, (err) => resolve(!err)));
   }
   async museConnect() {
@@ -1462,7 +1467,7 @@ function keyName(input) {
   let k = input.key || '';
   if (k === ' ') k = 'space';
   k = k.toLowerCase();
-  return [input.control && 'ctrl', input.alt && 'alt', input.shift && 'shift', k].filter(Boolean).join('+');
+  return [(input.control || (MAC && input.meta)) && 'ctrl', input.alt && 'alt', input.shift && 'shift', k].filter(Boolean).join('+');   // Mac: ⌘ works as Ctrl
 }
 function parseKey(s) { return s.replace(/\+ $/, '+space').toLowerCase(); }
 
@@ -1471,7 +1476,12 @@ if (!app.requestSingleInstanceLock()) { log('already running'); app.exit(0); }
 
 app.whenReady().then(async () => {
   config.mkdirs();
-  Menu.setApplicationMenu(null);
+  // Mac apps need a menu for ⌘C/⌘V/⌘Q to work; tabs, windows etc. stay on Bilby's own shortcuts (⌘ = Ctrl).
+  Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' }] },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'togglefullscreen' }] },
+  ]) : null);
   const m = new Manager();
   global.bilby = m;
   await m.blocker.load();

@@ -284,6 +284,7 @@ function render() {
   document.body.classList.toggle('mine', !!s.mine);
   document.body.classList.toggle('museon', !!(s.mine && s.muse && s.muse.connected));
   document.body.classList.toggle('frameless', !!s.frameless);
+  document.body.classList.toggle('mac', !!s.mac);
   document.body.classList.toggle('blurred', s.frameless && !s.focused);
   $('wMax').title = s.maximized ? 'Restore' : 'Maximize';
   $('wMaxIcon').innerHTML = s.maximized ? '<rect x="5" y="9" width="10" height="10" rx="2"/><path d="M9 9V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2"/>' : '<rect x="6" y="6" width="12" height="12" rx="2"/>';
@@ -544,6 +545,15 @@ B.on('openFind', () => { document.body.classList.add('finding'); render(); $('fi
 B.on('closeFind', () => { document.body.classList.remove('finding'); render(); });
 new ResizeObserver(() => sendRect()).observe($('chrome'));
 window.addEventListener('resize', () => { sendRect(); renderRail(); });
+
+// ---- Mac: show ⌘ instead of Ctrl in shortcut hints ----
+new MutationObserver(() => {
+  if (!document.body.classList.contains('mac')) return;
+  for (const el of document.querySelectorAll('kbd, .kbd, [title*="Ctrl"]')) {
+    if (el.textContent.includes('Ctrl')) el.textContent = el.textContent.replace(/Ctrl\+?\s?/g, '⌘');
+    if (el.title && el.title.includes('Ctrl')) el.title = el.title.replace(/Ctrl\+/g, '⌘');
+  }
+}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 
 // ---- The Tide ----
 // The Tide: Bilby Browser's vertical wave rail, swells, tide chart, wave-switcher and split view.
