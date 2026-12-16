@@ -109,6 +109,7 @@ function startApi(m, { version, headless, token: tokenIn, port: portIn }) {
     const t = m.tab(id);
     if (!t) throw new ApiError('no_such_tab', id == null ? NO_TAB : `Tab ${id} isn't open (it may have been closed). List your tabs with browser_tabs, or open a page with browser_open.`, 404);
     if (m.mine && t.profile !== m.museProfile()) throw new ApiError('wyatt_tab', 'That is one of Wyatt\'s own tabs. You can only use your tabs (the Bilby swell); open one with tabs.open.', 403);
+    if (m.mine && !t.sleeping && !t.wc.debugger.isAttached()) throw new ApiError('signing_in', 'Wyatt is signing this tab in (Google sign-in pages are his). Wait a moment, then try again.', 409);
     if (m.mine) m.museShow(t);
     return t;
   }

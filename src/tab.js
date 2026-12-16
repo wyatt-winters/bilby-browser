@@ -65,14 +65,15 @@ class Tab {
         // The whole Google family keeps one identity, or a session made during sign-in is thrown away on the next page.
         let h = ''; try { h = new URL(e.url).hostname; } catch (_) { /* about: */ }
         const g = this.m.googleHost(h);
-        const plain = this.m.mine && this.profile !== 'bilby' && /^accounts\.google\./.test(h);
+        // (also in Muse's Bilby profile: signing him in to Google is a human step, so the page is plain then too)
+        const plain = this.m.mine && /^accounts\.google\./.test(h);
         if (g !== !!this.googleUa) {
           this.googleUa = g;
           wc.setUserAgent(g ? this.m.googleUA : this.m.userAgent);
           if (wc.debugger.isAttached()) this.cdp('Emulation.setUserAgentOverride', g ? { userAgent: this.m.googleUA } : { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
         }
         if (plain && wc.debugger.isAttached()) { try { wc.debugger.detach(); } catch (_) { /* gone */ } }
-        else if (!plain && this.m.mine && this.profile !== 'bilby' && !wc.debugger.isAttached()) {
+        else if (!plain && this.m.mine && !wc.debugger.isAttached()) {
           try { this.attachDebugger(); } catch (err) { this.m.log(`tab ${this.id}: debugger: ${err.message}`); }
         }
       }
