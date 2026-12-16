@@ -43,7 +43,15 @@ app.setName(MINE ? 'Bilby Browser' : 'Bilby Browser (Muse)');
 app.setPath('userData', config.paths.data);
 protocol.registerSchemesAsPrivileged([{ scheme: 'bilby', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 
-function log(msg) { process.stdout.write(`[bilby-browser] ${msg}\n`); }
+// When Bilby Browser was started from a terminal that's since closed, writing to it fails (EIO/EPIPE). That must
+// never crash the browser: logging just stops.
+let outGone = false;
+for (const st of [process.stdout, process.stderr]) st.on('error', (e) => { if (['EIO', 'EPIPE', 'ENXIO'].includes(e.code)) outGone = true; });
+process.on('uncaughtException', (e) => {
+  if (e && ['EIO', 'EPIPE', 'ENXIO'].includes(e.code) && /write/.test(String(e.syscall || e.message))) { outGone = true; return; }
+  try { if (!outGone) process.stderr.write(`[bilby-browser] uncaught: ${e && e.stack || e}\n`); } catch (_) { outGone = true; }
+});
+function log(msg) { if (outGone) return; try { process.stdout.write(`[bilby-browser] ${msg}\n`); } catch (_) { outGone = true; } }
 const isInternal = (u) => /^bilby:/i.test(u || '');
 
 class Manager {
