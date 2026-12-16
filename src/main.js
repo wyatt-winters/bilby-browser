@@ -24,6 +24,7 @@ const INTERNAL = new Set(['newtab', 'history', 'bookmarks', 'downloads', 'settin
 const MINE = config.MINE;            // Wyatt's own copy: his screen, no API, extensions
 const PRIVATE = 'private';
 const SIDE_PANEL_WIDTH = 400;
+const GOOGLE_UA = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';   // Google sign-in only (tab.js)
 const PROFILE_COLORS = ['#2bb5f0', '#ff9f1a', '#a78bfa', '#34d399', '#f87171', '#facc15', '#f472b6', '#2dd4bf'];
 const WORKSPACE_NOTIFY = /(^|\.)(mail|calendar|chat|meet)\.google\.com$/;
 
@@ -61,6 +62,7 @@ class Manager {
     this.store = new Store();
     this.store.seedWorkspace(config.settings().workspace.account);
     this.blocker = new Blocker(log, (kind) => this.store.count(kind));
+    this.blocker.googleUA = GOOGLE_UA;
     const WAIT = { money: 'OK to spend money?', destructive: 'OK to delete?', send: 'OK to send?', downloads: 'OK to download?',
       permissions: 'site permission', vault: 'OK to sign in?', evalMainWorld: 'OK to run code?' };
     this.approvals = new Approvals(() => this.win, (p) => { this.waitingFor = p ? (WAIT[p.kind] || p.kind) : null; this.paintUi(); this.event('approval', p); });
@@ -76,6 +78,7 @@ class Manager {
     const major = process.versions.chrome.split('.')[0];
     this.userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
     // Google sign-in refuses browsers it can't identify, so Bilby presents itself as the Chrome it's built on.
+    this.googleUA = GOOGLE_UA;
     this.uaMetadata = {
       brands: [{ brand: 'Chromium', version: major }, { brand: 'Google Chrome', version: major }, { brand: 'Not)A;Brand', version: '99' }],
       fullVersionList: [{ brand: 'Chromium', version: process.versions.chrome }, { brand: 'Google Chrome', version: process.versions.chrome }, { brand: 'Not)A;Brand', version: '99.0.0.0' }],

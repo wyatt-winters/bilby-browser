@@ -151,6 +151,12 @@ class Blocker {
 
     // Cross-site cookies: "block-all" strips them from every cross-site subresource.
     ses.webRequest.onBeforeSendHeaders((details, cb) => {
+      if (this.googleUA && /^https:\/\/accounts\.google\.com\//.test(details.url)) {    // see tab.js: sign in as Firefox
+        const h = {};
+        for (const [k, v] of Object.entries(details.requestHeaders)) if (!/^sec-ch-ua/i.test(k) && k.toLowerCase() !== 'user-agent') h[k] = v;
+        h['User-Agent'] = this.googleUA;
+        return cb({ requestHeaders: h });
+      }
       const s = settings().blocking;
       if (s.thirdPartyCookies === 'block-all' && details.resourceType !== 'mainFrame' && this.crossSite(details)) {
         const h = { ...details.requestHeaders };

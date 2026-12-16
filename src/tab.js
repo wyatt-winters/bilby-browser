@@ -58,6 +58,14 @@ class Tab {
       if (e.isMainFrame && !e.isSameDocument) {
         this.m.blocker.resetPage(wc.id, e.url);
         this.ctxId = null; this.passkey = null; this.fileChooser = null;
+        // Google's sign-in refuses Chromium-based apps that aren't Chrome itself ("browser may not be secure") but
+        // accepts Firefox, so on accounts.google.com the tab identifies as Firefox, everywhere else as Chrome.
+        const g = /^https:\/\/accounts\.google\.com\//.test(e.url || '');
+        if (g !== !!this.googleUa) {
+          this.googleUa = g;
+          wc.setUserAgent(g ? this.m.googleUA : this.m.userAgent);
+          this.cdp('Emulation.setUserAgentOverride', g ? { userAgent: this.m.googleUA } : { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
+        }
       }
     });
     wc.on('did-navigate', (_e, u) => { if (this.pendingUrl && u === 'about:blank') return; this.lastUrl = u; this.favicon = null; this.challenge = false; this.m.changed(this, 'navigated'); });
@@ -105,9 +113,13 @@ class Tab {
     const stealth = STEALTH_SRC.replaceAll('__SEED__', String(seed)).replaceAll('__NORMALIZE__', String(!!this.m.settings().fingerprint.normalize));
     this.ready = (async () => {
       await this.cdp('Page.enable');
-      await this.cdp('Runtime.enable');
-      await this.cdp('Network.enable', { maxPostDataSize: 0 });
-      await this.cdp('Log.enable').catch(() => {});
+      // Muse's copy reads pages, console and network for the agent. Wyatt's copy has no agent, and those debugger
+      // features are what sign-in pages (Google) use to spot "software automation", so they stay off there.
+      if (!this.m.mine) {
+        await this.cdp('Runtime.enable');
+        await this.cdp('Network.enable', { maxPostDataSize: 0 });
+        await this.cdp('Log.enable').catch(() => {});
+      }
       await this.cdp('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {});
       await this.cdp('Emulation.setUserAgentOverride', { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
       await this.cdp('Page.addScriptToEvaluateOnNewDocument', { source: stealth, runImmediately: true });
