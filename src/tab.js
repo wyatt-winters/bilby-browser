@@ -60,11 +60,15 @@ class Tab {
         this.ctxId = null; this.passkey = null; this.fileChooser = null;
         // Google's sign-in refuses Chromium-based apps that aren't Chrome itself ("browser may not be secure") but
         // accepts Firefox, so on accounts.google.com the tab identifies as Firefox, everywhere else as Chrome.
+        // In Wyatt's copy the sign-in pages also get a plain page: no debugger attached and none of our page scripts,
+        // like a normal browser window (Google treats a debugger-attached page as software automation).
         const g = /^https:\/\/accounts\.google\.com\//.test(e.url || '');
         if (g !== !!this.googleUa) {
           this.googleUa = g;
           wc.setUserAgent(g ? this.m.googleUA : this.m.userAgent);
-          this.cdp('Emulation.setUserAgentOverride', g ? { userAgent: this.m.googleUA } : { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
+          if (this.m.mine && g) { try { if (wc.debugger.isAttached()) wc.debugger.detach(); } catch (_) { /* gone */ } }
+          else if (this.m.mine && !g) { try { if (!wc.debugger.isAttached()) this.attachDebugger(); } catch (err) { this.m.log(`tab ${this.id}: debugger: ${err.message}`); } }
+          else this.cdp('Emulation.setUserAgentOverride', g ? { userAgent: this.m.googleUA } : { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
         }
       }
     });
@@ -107,8 +111,11 @@ class Tab {
     const d = this.wc.debugger;
     d.attach('1.3');
     this.ctxId = null; this.mainFrameId = null;
-    d.on('message', (_e, method, p) => this.onCdp(method, p));
-    d.on('detach', () => { this.ctxId = null; });
+    if (!this.cdpListening) {
+      this.cdpListening = true;
+      d.on('message', (_e, method, p) => this.onCdp(method, p));
+      d.on('detach', () => { this.ctxId = null; });
+    }
     const seed = this.m.seed(this.profile);
     const stealth = STEALTH_SRC.replaceAll('__SEED__', String(seed)).replaceAll('__NORMALIZE__', String(!!this.m.settings().fingerprint.normalize));
     this.ready = (async () => {
