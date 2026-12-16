@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 const { app, BaseWindow, WebContentsView, session, ipcMain, Menu, clipboard, shell, protocol, net, nativeImage, desktopCapturer, dialog } = require('electron');
 const config = require('./config');
 const { Tab } = require('./tab');
@@ -284,6 +285,7 @@ class Manager {
       frameless: this.frameless, maximized: !!(this.win && this.win.isMaximized()), focused: !!(this.win && this.win.isFocused()),
       extensions: !!(a && a.extensible), partition: a ? partition(a.profile) : "", profile: a ? a.profile : this.settings().defaultProfile,
       profiles: this.profileState(), sidePanel: this.sidePanel ? this.sidePanel.name : null,
+      muse: MINE ? { ...(this.museState || {}), connected: !!this.museApi } : { connected: true, own: true },
       swells: this.swellList(), split: this.split, theme: this.tide.theme, rail: this.tide.rail, panelW: this.sidePanel ? this.panelWidth((this.win ? this.win.getContentBounds().width : 1200) - this.rect.x) : 0,
       docks: MINE ? ['messages', 'slack'].map((id) => { const d = this.docks && this.docks.get(id); return { id, name: d ? d.name : id === 'slack' ? 'Slack' : 'Messages',
         unread: d ? d.unread : 0, dot: d ? d.dot : false, mobile: !!(d && d.mobile), loaded: !!(d && d.loaded), open: !!(this.sidePanel && this.sidePanel.app === id),
@@ -296,7 +298,9 @@ class Manager {
   uiCommand(cmd, arg) {
     const t = this.tabs.get(this.active);
     const steer = ['go', 'openbg', 'back', 'forward', 'reload', 'stop', 'newtab', 'private', 'close', 'switch', 'reopen', 'devtools', 'profileOpen', 'profileAdd', 'googleSignIn', 'googleManage'];
-    if (steer.includes(cmd) && this.control !== 'human') this.setControl('human');
+    // In Wyatt's own browser only steering one of Muse's tabs counts as taking over; his own tabs are just his.
+    const steers = MINE ? (t && t.profile === 'bilby' && ['go', 'back', 'forward', 'reload', 'stop', 'close', 'devtools'].includes(cmd)) : steer.includes(cmd);
+    if (steers && this.control !== 'human') this.setControl('human');
     switch (cmd) {
       case 'height': if (Number(arg) > 40 && Number(arg) !== this.chromeHeight) { this.chromeHeight = Number(arg); this.rect = { x: this.rect.x, y: this.chromeHeight }; this.layout(); } break;
       case 'rect': if (arg && Number(arg.y) > 30) { const r = { x: Math.max(0, Math.round(Number(arg.x) || 0)), y: Math.round(Number(arg.y)) };
@@ -309,6 +313,8 @@ class Manager {
       case 'dockOpen': if (arg) this.openDock(String(arg.app), true, arg.id); break;
       case 'panelWidth': if (Number(arg) > 0) { this.tide.panelW = Math.round(Number(arg)); this.layout(); this.save(); this.paintUi(); } break;
       case 'dockLayout': if (arg && this.docks && this.docks.get(String(arg.app))) { this.setDockMobile(this.docks.get(String(arg.app)), !!arg.mobile, true); this.paintUi(); } break;
+      case 'museConnect': this.museConnect(); break;
+      case 'museDisconnect': this.museDisconnect(); break;
       case 'newSwell': { const colors = ['#2DE1FF', '#FF6B5E', '#f2b632', '#34d399', '#a78bfa', '#ff8be8']; this.swells.push({ id: 'w' + Date.now().toString(36), name: String(arg || `Swell ${this.swells.length + 1}`).slice(0, 40), color: colors[this.swells.length % colors.length], collapsed: false, keep: true }); this.save(); this.paintUi(); break; }
       case 'split': this.splitWith(Number(arg)); break;
       case 'unsplit': this.split = null; this.showTab(this.tabs.get(this.active)); this.save(); break;
@@ -525,7 +531,7 @@ class Manager {
 
 
   setControl(who) {
-    if (MINE) who = 'human';
+    if (MINE && !this.museApi) who = 'human';          // Wyatt's copy: Muse only steers once Wyatt connects him
     if (this.control === who) return;
     this.control = who;
     if (who === 'human') { const t = this.tabs.get(this.active); if (t && !t.sleeping) t.wc.focus(); }
@@ -544,8 +550,10 @@ class Manager {
         const tabs = this.order.map((id) => this.tabs.get(id)).filter((t) => t && t.wc !== sender).map((t) => ({ ...this.tabState(t), thumb: t.thumb || null }));
         const a = this.tabs.get(this.active);
         return { swells: this.swellList().map((x) => ({ ...x, count: tabs.filter((t) => t.swell === x.id).length })), tabs,
-          mine: MINE, control: this.control, blocked: a && !a.sleeping ? (this.blocker.counts(a.wc.id).total || 0) : 0 };
+          mine: MINE, control: this.control, muse: MINE ? { ...(this.museState || {}), connected: !!this.museApi } : { connected: true }, blocked: a && !a.sleeping ? (this.blocker.counts(a.wc.id).total || 0) : 0 };
       }
+      case 'muse.connect': await this.museConnect(); return true;
+      case 'muse.disconnect': await this.museDisconnect(); return true;
       case 'tide.switch': { const t = this.tabs.get(Number(arg)); if (t) this.showTab(t); return true; }
       case 'tide.close': this.close(Number(arg)); return true;
       case 'tide.switcher': this.uiOverlay('switcher'); return true;
@@ -1057,6 +1065,13 @@ class Manager {
       let h = ''; try { h = new URL(d.url).hostname; } catch (_) { return false; }
       return hosts.some((x) => x === h || (x.startsWith('*.') && (h === x.slice(2) || h.endsWith(x.slice(1)))));
     };
+    // An extension whose background script can't start here (it needs Chrome features this browser lacks) would be
+    // retried on every tab event: after the first failure, stop retrying for this session.
+    try {
+      const sw = ses.serviceWorkers, orig = sw.startWorkerForScope.bind(sw), dead = new Set(), stub = { send() {} };
+      sw.startWorkerForScope = (scope) => (dead.has(scope) ? Promise.resolve(stub)
+        : orig(scope).catch(() => { dead.add(scope); log(`extension background stopped retrying: ${scope}`); return stub; }));
+    } catch (_) { /* older Electron */ }
     const rec = { ses, extensions, uninstall: (id) => uninstallExtension(id, { session: ses, extensionsPath: dir }) };
     this.ext.set(profile, rec);
     if (!this.crxHandled) { ElectronChromeExtensions.handleCRXProtocol(this.ui.webContents.session); this.crxHandled = true; }
@@ -1078,6 +1093,14 @@ class Manager {
     });
     ses.extensions.on('extension-loaded', () => this.paintUi());
     ses.extensions.on('extension-unloaded', () => this.paintUi());
+    // Meta's Muse add-on can't run in this browser (it needs Chrome's debugger and tab-group features); Muse connects
+    // directly instead ("Connect Muse"), so the add-on is removed once, as Wyatt asked.
+    const MUSE_ADDON = 'jnakhhjmpmoohbjgfccbccfoifnmbdjd';
+    if (!this.tide.museAddonRemoved && ses.extensions.getExtension(MUSE_ADDON)) {
+      if (this.sidePanel && this.sidePanel.extensionId === MUSE_ADDON) this.closeSidePanel();
+      await rec.uninstall(MUSE_ADDON).then(() => log('removed the Muse add-on (Muse connects directly now)')).catch((e) => log(`couldn't remove the Muse add-on: ${e.message}`));
+      this.tide.museAddonRemoved = true; this.save();
+    }
     log(`extensions (${profile}): ${ses.extensions.getAllExtensions().length} loaded`);
     this.paintUi();
     return rec;
@@ -1113,6 +1136,62 @@ class Manager {
     this.win.contentView.addChildView(view);              // above the toolbar backdrop
     place();
     wc.loadURL(url).then(() => wc.focus()).catch((e) => log(`extension pop-up didn't load: ${e.message}`));
+  }
+
+  // ---- Muse in Wyatt's own browser ----------------------------------------------------------------
+  // "Connect Muse": Wyatt's browser answers Muse's browser tools (same local port and token as Muse's own copy, which
+  // pauses meanwhile). Muse only gets his own "Bilby" profile: separate sign-ins, his tabs in the Bilby swell, Wyatt's
+  // tabs, passwords and history are refused by the API. Approvals still pop up here; Pause Muse stops him.
+  museProfile() {
+    if (!this.profile('bilby')) { this.profiles().push({ id: 'bilby', name: 'Bilby (Muse)', color: '#C78BFF' }); this.saveProfiles(); }
+    return 'bilby';
+  }
+  museTabId() {
+    let best = null;
+    for (const t of this.tabs.values()) if (t.profile === 'bilby' && (!best || (t.lastUsed || 0) > (best.lastUsed || 0))) best = t;
+    return best ? best.id : null;
+  }
+  // Muse's tab has to be on screen to work: next to Wyatt's tab (split view), never replacing it.
+  museShow(t) {
+    if (!t || this.visibleTabs().includes(t)) return;
+    const a = this.tabs.get(this.active);
+    if (!a || a.profile === 'bilby') { this.showTab(t); return; }
+    this.split = { a: a.id, b: t.id, ratio: (this.split && this.split.ratio) || 0.55 };
+    this.showTab(a);
+  }
+  museServiceCtl(action) {
+    return new Promise((resolve) => execFile('systemctl', ['--user', action, 'bilby-browser.service'], { timeout: 15000 }, (err) => resolve(!err)));
+  }
+  async museConnect() {
+    if (!MINE || this.museApi) return;
+    this.museState = { connecting: true };
+    this.paintUi();
+    const link = config.museLink();
+    if (!link.token) { this.museState = { error: "Muse's browser link isn't set up on this computer yet (Bilby OS hasn't started his browser once)." }; this.paintUi(); return; }
+    await this.museServiceCtl('stop');                       // Muse's own copy steps aside while he uses this one
+    await new Promise((r) => setTimeout(r, 800));
+    try {
+      this.museApi = await startApi(this, { version: VERSION, headless: false, token: link.token, port: link.port });
+      this.museProfile();
+      this.tide.muse = true; this.save();
+      this.museState = { connected: true };
+      this.setControl('agent');
+      log(`Muse connected: API on 127.0.0.1:${link.port} (Bilby profile only)`);
+    } catch (e) {
+      this.museState = { error: `Couldn't open Muse's link (${e.code || e.message}).` };
+      await this.museServiceCtl('start');
+    }
+    this.paintUi();
+  }
+  async museDisconnect() {
+    if (this.museApi) { try { this.museApi.server.close(); } catch (_) { /* closed */ } this.museApi = null; }
+    for (const ws of (this.listeners || [])) { try { ws.close(); } catch (_) { /* gone */ } }
+    this.tide.muse = false; this.save();
+    this.museState = {};
+    this.setControl('human');
+    await this.museServiceCtl('start');                      // his own copy comes back
+    log('Muse disconnected');
+    this.paintUi();
   }
 
   // ---- docked web apps under the shore: Google Messages, Slack (Wyatt's copy only; Muse never sees them) -----
@@ -1390,7 +1469,11 @@ app.whenReady().then(async () => {
   await m.blocker.load();
   m.createWindow();
   const n = m.restore();
-  if (MINE) { log(`ready: your own copy, ${n} tab(s) restored (no control API)`); setTimeout(() => { m.initDock('messages'); m.initDock('slack'); }, 2500); }
+  if (MINE) {
+    log(`ready: your own copy, ${n} tab(s) restored${m.tide.muse ? ', connecting Muse' : ''}`);
+    setTimeout(() => { m.initDock('messages'); m.initDock('slack'); }, 2500);
+    if (m.tide.muse) m.museConnect();
+  }
   else {
     const api = await startApi(m, { version: VERSION, headless: HEADLESS });
     log(`ready: API on http://${api.host}:${api.port} (token in ${config.paths.token}), ${n} tab(s) restored, ${HEADLESS ? 'headless' : 'window shown'}`);
@@ -1405,7 +1488,7 @@ app.whenReady().then(async () => {
   // Links opened from other apps (if Bilby Browser is the default browser) open in a tab; that's Wyatt taking over.
   const openLinks = (args) => {
     const urls = args.filter((a) => /^https?:\/\//i.test(a));
-    for (const u of urls) { m.setControl('human'); m.open({ url: u }); }
+    for (const u of urls) { if (!MINE) m.setControl('human'); m.open({ url: u }); }
     if (args.includes('--private')) { m.open({ url: 'bilby://newtab', profile: PRIVATE }); return urls.length + 1; }
     return urls.length;
   };

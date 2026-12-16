@@ -174,7 +174,7 @@ body.overlay #scrim{display:block}
 #newProf button{height:32px;padding:0 14px;border-radius:8px;background:var(--teal);color:#04223a;font-weight:650}
 .tab.pc{box-shadow:inset 0 2px 0 var(--pc)}
 #menuPanel .row{padding:8px 16px}
-body.mine #driver{display:none}
+body.mine:not(.museon) #driver{display:none}
 #exts{display:flex;align-items:center;flex:none}
 #exts:empty{display:none}
 browser-action-list{display:flex;gap:2px;align-items:center;margin-right:2px}
@@ -282,6 +282,7 @@ function render() {
   const s = S; const human = s.control === 'human';
   document.body.classList.toggle('human', human);
   document.body.classList.toggle('mine', !!s.mine);
+  document.body.classList.toggle('museon', !!(s.mine && s.muse && s.muse.connected));
   document.body.classList.toggle('frameless', !!s.frameless);
   document.body.classList.toggle('blurred', s.frameless && !s.focused);
   $('wMax').title = s.maximized ? 'Restore' : 'Maximize';
@@ -391,6 +392,7 @@ function renderMenu() {
     (S.sidePanel ? '<div class="sep"></div>' + item('closeSidePanel', 'Close side panel (' + esc(S.sidePanel) + ')', '') : '') +
     '<div class="sep"></div>' + item('find', 'Find in page', 'Ctrl+F') +
     `<div class="zoomrow"><span class="grow">Zoom</span><button class="zb" data-c="zoomOut">−</button><span style="min-width:42px;text-align:center">${z}%</span><button class="zb" data-c="zoomIn">+</button></div>` +
+    (S.mine ? '<div class="sep"></div>' + (S.muse && S.muse.connected ? item('museDisconnect', 'Disconnect Muse', '') : item('museConnect', 'Connect Muse', '')) : '') +
     '<div class="sep"></div>' + item('page:settings', 'Settings', '') + item('devtools', 'Developer tools', 'F12') + item('page:about', 'About Bilby Browser', '');
   for (const r of $('menuPanel').querySelectorAll('[data-c]')) r.onclick = () => {
     const c = r.dataset.c;

@@ -48,7 +48,7 @@ class Tab {
       webPreferences: { partition: this.partition, preload: path.join(__dirname, 'pages/preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false,
         // Muse's tabs keep running in the background (he works in them unseen); in Wyatt's copy background tabs
         // are throttled like Chrome's, so they don't burn CPU.
-        spellcheck: false, backgroundThrottling: !!this.m.mine, safeDialogs: true },
+        spellcheck: false, backgroundThrottling: !!this.m.mine && this.profile !== 'bilby', safeDialogs: true },
     });
     const wc = this.wc;
     wc.setUserAgent(this.m.userAgent);
@@ -65,14 +65,14 @@ class Tab {
         // The whole Google family keeps one identity, or a session made during sign-in is thrown away on the next page.
         let h = ''; try { h = new URL(e.url).hostname; } catch (_) { /* about: */ }
         const g = this.m.googleHost(h);
-        const plain = this.m.mine && /^accounts\.google\./.test(h);
+        const plain = this.m.mine && this.profile !== 'bilby' && /^accounts\.google\./.test(h);
         if (g !== !!this.googleUa) {
           this.googleUa = g;
           wc.setUserAgent(g ? this.m.googleUA : this.m.userAgent);
           if (wc.debugger.isAttached()) this.cdp('Emulation.setUserAgentOverride', g ? { userAgent: this.m.googleUA } : { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
         }
         if (plain && wc.debugger.isAttached()) { try { wc.debugger.detach(); } catch (_) { /* gone */ } }
-        else if (!plain && this.m.mine && !wc.debugger.isAttached()) {
+        else if (!plain && this.m.mine && this.profile !== 'bilby' && !wc.debugger.isAttached()) {
           try { this.attachDebugger(); } catch (err) { this.m.log(`tab ${this.id}: debugger: ${err.message}`); }
         }
       }
@@ -127,7 +127,7 @@ class Tab {
       await this.cdp('Page.enable');
       // Muse's copy reads pages, console and network for the agent. Wyatt's copy has no agent, and those debugger
       // features are what sign-in pages (Google) use to spot "software automation", so they stay off there.
-      if (!this.m.mine) {
+      if (!this.m.mine || this.profile === 'bilby') {
         await this.cdp('Runtime.enable');
         await this.cdp('Network.enable', { maxPostDataSize: 0 });
         await this.cdp('Log.enable').catch(() => {});

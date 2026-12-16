@@ -114,14 +114,19 @@ async function draw() {
   // Muse co-pilot
   const bilbys = tabs.filter((t) => t.agent);
   const muse = document.getElementById('muse');
-  const text = d.mine
-    ? "Muse isn't connected to this browser yet. He joins with the next update: sign in with Meta, and he'll ride his own Bilby swell right here while you watch."
+  const m = d.muse || {};
+  const text = d.mine && !m.connected
+    ? (m.connecting ? 'Connecting Muse…' : m.error ? m.error : "Muse isn't connected to this browser. Connect him and he works in his own Bilby tabs, signed in as himself, right next to yours. You can pause him or grab any of his tabs, and anything that pays, sends or deletes waits for your OK.")
     : bilbys.length ? `Bilby has ${bilbys.length} wave${bilbys.length === 1 ? '' : 's'} out${riding ? ` and is riding ${riding === 1 ? 'one' : riding} right now` : ''}. ${d.control === 'human' ? "He's paused while you have the wheel." : 'Grab any of them to take over.'}`
       : "Bilby has no waves out. When he opens one, it lands in his own swell.";
+  const linked = !d.mine || m.connected;
   muse.innerHTML = `<svg class="spark" viewBox="0 0 24 24"><path d="M12 2l2 6.5L20.5 11 14 13.5 12 20l-2-6.5L3.5 11 10 8.5z"/></svg><div class="label">Muse — your co-pilot</div><p>${esc(text)}</p>
-    <button class="cta" id="watch" ${bilbys.length ? '' : 'disabled'}>Watch Bilby swell →</button>
-    <div class="foot"><span>${d.mine ? 'Muse link: coming next' : 'Watching Bilby swell'}</span><span class="tog ${!d.mine && bilbys.length ? 'on' : ''}"></span></div>`;
-  if (bilbys.length) document.getElementById('watch').onclick = () => P.ask('tide.switch', (bilbys.find((t) => t.riding) || bilbys[0]).id);
+    ${linked ? `<button class="cta" id="watch" ${bilbys.length ? '' : 'disabled'}>Watch Bilby swell →</button>` : `<button class="cta" id="connect" ${m.connecting ? 'disabled' : ''}>${m.connecting ? 'Connecting…' : 'Connect Muse'}</button>`}
+    <div class="foot"><span>${d.mine ? (m.connected ? 'Muse is connected' : 'Muse is not connected') : 'Watching Bilby swell'}</span>
+      ${d.mine ? `<span class="tog ${m.connected ? 'on' : ''}" id="link" title="${m.connected ? 'Disconnect Muse' : 'Connect Muse'}" style="cursor:pointer"></span>` : `<span class="tog ${bilbys.length ? 'on' : ''}"></span>`}</div>`;
+  if (bilbys.length && document.getElementById('watch')) document.getElementById('watch').onclick = () => P.ask('tide.switch', (bilbys.find((t) => t.riding) || bilbys[0]).id);
+  if (document.getElementById('connect')) document.getElementById('connect').onclick = () => { P.ask('muse.connect').then(draw); setTimeout(draw, 300); };
+  if (document.getElementById('link')) document.getElementById('link').onclick = () => P.ask(m.connected ? 'muse.disconnect' : 'muse.connect').then(draw);
   // riding now
   const recent = tabs.slice().sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0)).slice(0, 4);
   const col = Object.fromEntries(d.swells.map((s) => [s.id, s.color]));

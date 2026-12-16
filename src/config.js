@@ -128,4 +128,14 @@ function token() {
   return t;
 }
 
-module.exports = { MINE, paths, settings, saveSettings, token, mkdirs, DEFAULT_LISTS, DEFAULTS };
+// Muse's own copy's token and port (Wyatt's copy uses them when he connects Muse to it). Read only: never written here.
+function museLink() {
+  const conf = BASE_CONF;
+  let token = '';
+  try { token = fs.readFileSync(path.join(conf, 'token'), 'utf8').trim(); } catch (_) { /* Muse's copy never ran */ }
+  let port = 8790;
+  try { port = Number(JSON.parse(fs.readFileSync(path.join(conf, 'settings.json'), 'utf8')).port) || 8790; } catch (_) { /* default */ }
+  return { token: token.length >= 32 ? token : '', port };
+}
+
+module.exports = { museLink, MINE, paths, settings, saveSettings, token, mkdirs, DEFAULT_LISTS, DEFAULTS };

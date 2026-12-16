@@ -19,9 +19,9 @@ const READ_ONLY = new Set(['browser.status', 'tabs.list', 'page.snapshot', 'page
 
 class ApiError extends Error { constructor(code, message, status = 400) { super(message); this.code = code; this.status = status; } }
 
-function startApi(m, { version, headless }) {
-  const s = config.settings();
-  const token = config.token();
+function startApi(m, { version, headless, token: tokenIn, port: portIn }) {
+  const s = { ...config.settings(), ...(portIn ? { port: portIn } : {}) };
+  const token = tokenIn || config.token();
   const tokenBuf = Buffer.from(token);
 
   const authed = (req) => {
@@ -99,8 +99,13 @@ function startApi(m, { version, headless }) {
   }
 
   function tabFor(p) {
-    const t = m.tab(p.tab);
-    if (!t) throw new ApiError('no_such_tab', p.tab == null ? 'no tab is open' : `no tab ${p.tab}`, 404);
+    // In Wyatt's own browser Muse only ever touches his own (Bilby profile) tabs, never Wyatt's.
+    const id = m.mine && p.tab == null ? m.museTabId() : p.tab;
+    if (m.mine && id == null) throw new ApiError('no_such_tab', 'You have no tab open in Wyatt\'s browser yet: open one with tabs.open', 404);
+    const t = m.tab(id);
+    if (!t) throw new ApiError('no_such_tab', id == null ? 'no tab is open' : `no tab ${id}`, 404);
+    if (m.mine && t.profile !== m.museProfile()) throw new ApiError('wyatt_tab', 'That is one of Wyatt\'s own tabs. You can only use your tabs (the Bilby swell); open one with tabs.open.', 403);
+    if (m.mine) m.museShow(t);
     return t;
   }
 
@@ -146,15 +151,17 @@ function startApi(m, { version, headless }) {
       const dir = path.join(config.paths.data, 'Partitions');
       let names = [];
       try { names = fs.readdirSync(dir); } catch (_) { /* none yet */ }
+      if (m.mine) return { ok: true, profiles: [m.museProfile()] };
       return { ok: true, profiles: [...new Set([m.settings().defaultProfile, ...names])] };
     },
 
-    'tabs.list': async () => ({ ok: true, active: m.active, tabs: m.order.map((id) => m.tabs.get(id)).filter(Boolean).map((t) => ({
+    'tabs.list': async () => ({ ok: true, active: m.mine ? m.museTabId() : m.active, tabs: m.order.map((id) => m.tabs.get(id)).filter((t) => t && (!m.mine || t.profile === m.museProfile())).map((t) => ({
       tab: t.id, profile: t.profile, url: t.sleeping || t.pendingUrl ? (t.pendingUrl || t.lastUrl) : (t.wc.getURL() || t.lastUrl), title: t.sleeping ? t.lastTitle : t.wc.getTitle(),
       active: t.id === m.active, sleeping: t.sleeping, loading: !t.sleeping && t.wc.isLoading(), opener: t.opener })) }),
     'tabs.open': async (p) => {
       if (/^bilby:/i.test(p.url || '')) throw new ApiError('internal_page', 'Bilby Browser\'s own pages are for Wyatt only');
-      const t = m.open({ url: p.url || 'about:blank', profile: p.profile, background: !!p.background, byAgent: true });
+      const t = m.open({ url: p.url || 'about:blank', profile: m.mine ? m.museProfile() : p.profile, background: m.mine ? true : !!p.background, byAgent: true });
+      if (m.mine) m.museShow(t);
       await t.ready;
       if (p.url && p.wait !== 'none') { await t.waitLoad(p.timeout || 30000); if (p.wait === 'networkidle') await t.waitIdle({ timeout: p.timeout || 15000 }); }
       return envelope(t, null);
@@ -450,11 +457,14 @@ function startApi(m, { version, headless }) {
   async function call(method, params) {
     const fn = methods[method];
     if (!fn) throw new ApiError('unknown_method', `unknown method ${method}`, 404);
+    if (m.mine && (/^vault\./.test(method) || method === 'test.control')) {
+      throw new ApiError('not_here', 'Not available in Wyatt\'s browser yet (his passwords stay his).', 403);
+    }
     if (m.control === 'human' && !READ_ONLY.has(method) && method !== 'test.control') {
       throw new ApiError('paused', 'Wyatt has control of the browser. Wait for a "control" event (or poll browser.status) before acting.', 423);
     }
     if (!READ_ONLY.has(method)) {           // The Tide: Bilby's wave shimmers while he's riding it
-      const rt = m.tabs.get(params && params.tab != null ? Number(params.tab) : m.active);
+      const rt = m.tabs.get(params && params.tab != null ? Number(params.tab) : (m.mine ? m.museTabId() : m.active));
       if (rt) { rt.agentAt = Date.now(); m.paintUi(); clearTimeout(m.rideTimer); m.rideTimer = setTimeout(() => m.paintUi(), 8100); }
     }
     try {
