@@ -240,6 +240,7 @@ browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;p
     <button class="ib" id="findDown" style="width:26px;height:26px"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     <button class="ib" id="findX" style="width:26px;height:26px"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 </div>
+<div id="panelGrip" title="Drag to resize the panel"></div>
 <div id="divider" title="Drag to resize"><button class="unsplit" title="Back to one wave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 
 <div class="panel" id="sugg"></div>
@@ -709,7 +710,12 @@ function dockEl(docks) {
       <span class="t">${esc(m.name)}</span>${m.unread ? `<b class="unread">${m.unread}</b>` : m.dot ? '<b class="unread dot"></b>' : m.loaded ? '' : '<span class="sub">loading…</span>'}</div>
       ${fresh.slice(0, 3).map((x) => `<div class="text" data-app="${m.id}" data-m="${x.id}" title="Open this conversation"><div class="who"><b>${esc(x.title)}</b><span>${ago(x.time)}</span></div><div class="body">${esc(x.body)}</div></div>`).join('')}`;
   }).join('');
-  for (const a of d.querySelectorAll('.app')) a.onclick = () => B.send('dock', a.dataset.app);
+  for (const a of d.querySelectorAll('.app')) {
+    a.onclick = () => B.send('dock', a.dataset.app);
+    a.oncontextmenu = (e) => { e.preventDefault(); const m = docks.find((x) => x.id === a.dataset.app);
+      ctxMenu([{ label: m.mobile ? 'Use the desktop layout' : 'Use the phone layout (fits the panel)', run: () => B.send('dockLayout', { app: m.id, mobile: !m.mobile }) },
+        { label: m.open ? 'Close the panel' : 'Open in the panel', run: () => B.send('dock', m.id) }], e.clientX, e.clientY); };
+  }
   for (const t of d.querySelectorAll('.text')) t.onclick = () => B.send('dockOpen', { app: t.dataset.app, id: Number(t.dataset.m) });
   return d;
 }
@@ -774,15 +780,33 @@ function swellMenu(s, x, y) {
   ], x, y);
 }
 
+// ---- side panel edge: drag to resize ----
+function placeGrip() {
+  const g = $('panelGrip');
+  if (!S.sidePanel || !S.panelW) { g.style.display = 'none'; return; }
+  g.style.display = 'block'; g.style.left = (window.innerWidth - S.panelW - 6) + 'px'; g.style.top = $('chrome').offsetHeight + 'px';
+}
+$('panelGrip').onmousedown = (e) => {
+  e.preventDefault();
+  document.body.classList.add('overlay', 'dragging'); B.send('overlay', true);
+  let last = 0, w = S.panelW;
+  const move = (ev) => { w = Math.max(300, window.innerWidth - ev.clientX); $('panelGrip').style.left = (window.innerWidth - w - 6) + 'px';
+    if (Date.now() - last > 40) { last = Date.now(); B.send('panelWidth', w); } };
+  const up = (ev) => { move(ev); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+    document.body.classList.remove('overlay', 'dragging'); B.send('overlay', false); B.send('panelWidth', w); };
+  window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+};
+
 // ---- split view divider ----
 function placeDivider() {
+  placeGrip();
   const dv = $('divider');
   const on = S.split && (S.split.a === S.active || S.split.b === S.active);
   dv.style.display = on ? 'block' : 'none';
   if (!on) return;
   const x = railW(), y = $('chrome').offsetHeight;
-  const spw = S.sidePanel ? Math.min(400, Math.max(260, Math.round((window.innerWidth - x) * 0.4))) : 0;
-  const w = window.innerWidth - x - spw, r = Math.min(0.85, Math.max(0.15, S.split.ratio || 0.5));
+  const spw = S.sidePanel ? (S.panelW || 0) : 0;
+  const w = window.innerWidth - x - spw - (spw ? 6 : 0), r = Math.min(0.85, Math.max(0.15, S.split.ratio || 0.5));
   dv.style.left = (x + Math.round((w - 6) * r)) + 'px'; dv.style.top = y + 'px';
   dv.dataset.x0 = x; dv.dataset.w = w;
 }

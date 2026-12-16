@@ -166,8 +166,8 @@ class Manager {
     const { x, y } = this.rect;
     // The toolbar and The Tide rail are one view that fills the window; pages sit on top of it in the content area.
     this.ui.setBounds({ x: 0, y: 0, width: b.width, height: b.height });
-    const spw = this.sidePanel ? Math.min(SIDE_PANEL_WIDTH, Math.max(260, Math.round((b.width - x) * 0.4))) : 0;
-    const w = Math.max(200, b.width - x - spw), h = Math.max(100, b.height - y);
+    const spw = this.panelWidth(b.width - x);
+    const w = Math.max(200, b.width - x - spw - (spw ? 6 : 0)), h = Math.max(100, b.height - y);   // 6px edge to drag the panel
     const vis = this.visibleTabs();
     if (vis.length === 2) {
       const r = Math.min(0.85, Math.max(0.15, this.split.ratio || 0.5)), gap = 6;
@@ -175,7 +175,14 @@ class Manager {
       if (!vis[0].sleeping) vis[0].view.setBounds({ x, y, width: lw, height: h });
       if (!vis[1].sleeping) vis[1].view.setBounds({ x: x + lw + gap, y, width: w - lw - gap, height: h });
     } else if (vis[0] && !vis[0].sleeping) vis[0].view.setBounds({ x, y, width: w, height: h });
-    if (this.sidePanel) this.sidePanel.view.setBounds({ x: b.width - spw + 1, y, width: spw - 1, height: h });
+    if (this.sidePanel) this.sidePanel.view.setBounds({ x: b.width - spw, y, width: spw, height: h });
+  }
+
+  // Side panel width: Wyatt can drag its edge (saved); never more than 60% of the page area.
+  panelWidth(area) {
+    if (!this.sidePanel) return 0;
+    const want = Number(this.tide.panelW) || SIDE_PANEL_WIDTH;
+    return Math.round(Math.min(Math.max(300, want), Math.max(300, area * 0.6)));
   }
 
   // The waves on screen: the active one, plus its partner in split view.
@@ -269,9 +276,9 @@ class Manager {
       frameless: this.frameless, maximized: !!(this.win && this.win.isMaximized()), focused: !!(this.win && this.win.isFocused()),
       extensions: !!(a && a.extensible), partition: a ? partition(a.profile) : "", profile: a ? a.profile : this.settings().defaultProfile,
       profiles: this.profileState(), sidePanel: this.sidePanel ? this.sidePanel.name : null,
-      swells: this.swellList(), split: this.split, theme: this.tide.theme, rail: this.tide.rail,
+      swells: this.swellList(), split: this.split, theme: this.tide.theme, rail: this.tide.rail, panelW: this.sidePanel ? this.panelWidth((this.win ? this.win.getContentBounds().width : 1200) - this.rect.x) : 0,
       docks: MINE ? ['messages', 'slack'].map((id) => { const d = this.docks && this.docks.get(id); return { id, name: d ? d.name : id === 'slack' ? 'Slack' : 'Messages',
-        unread: d ? d.unread : 0, dot: d ? d.dot : false, loaded: !!(d && d.loaded), open: !!(this.sidePanel && this.sidePanel.app === id),
+        unread: d ? d.unread : 0, dot: d ? d.dot : false, mobile: !!(d && d.mobile), loaded: !!(d && d.loaded), open: !!(this.sidePanel && this.sidePanel.app === id),
         items: d ? d.items.map(({ id: i, title, body, time, seen }) => ({ id: i, title, body, time, seen })) : [] }; }) : [],
     });
   }
@@ -292,6 +299,8 @@ class Manager {
       case 'swell': this.swellOp(arg); break;
       case 'dock': this.openDock(String(arg), false); break;
       case 'dockOpen': if (arg) this.openDock(String(arg.app), true, arg.id); break;
+      case 'panelWidth': if (Number(arg) > 0) { this.tide.panelW = Math.round(Number(arg)); this.layout(); this.save(); this.paintUi(); } break;
+      case 'dockLayout': if (arg && this.docks && this.docks.get(String(arg.app))) { this.setDockMobile(this.docks.get(String(arg.app)), !!arg.mobile, true); this.paintUi(); } break;
       case 'newSwell': { const colors = ['#2DE1FF', '#FF6B5E', '#f2b632', '#34d399', '#a78bfa', '#ff8be8']; this.swells.push({ id: 'w' + Date.now().toString(36), name: String(arg || `Swell ${this.swells.length + 1}`).slice(0, 40), color: colors[this.swells.length % colors.length], collapsed: false, keep: true }); this.save(); this.paintUi(); break; }
       case 'split': this.splitWith(Number(arg)); break;
       case 'unsplit': this.split = null; this.showTab(this.tabs.get(this.active)); this.save(); break;
@@ -1102,7 +1111,7 @@ class Manager {
   initDock(id) {
     const APPS = {
       messages: { name: 'Messages', url: process.env.BILBY_MESSAGES_URL || 'https://messages.google.com/web/conversations' },
-      slack: { name: 'Slack', url: process.env.BILBY_SLACK_URL || 'https://app.slack.com/client' },
+      slack: { name: 'Slack', url: process.env.BILBY_SLACK_URL || 'https://app.slack.com/client', mobile: true },
     };
     const cfg = APPS[id];
     this.docks = this.docks || new Map();
@@ -1115,7 +1124,9 @@ class Manager {
     const wc = view.webContents;
     wc.setUserAgent(this.userAgent);
     this.chromeLike(wc, profile);
-    const dock = { id, name: cfg.name, view, unread: 0, dot: false, items: [], loaded: false };
+    const dock = { id, name: cfg.name, view, unread: 0, dot: false, items: [], loaded: false, mobile: false };
+    const pref = (this.tide.dockMobile || {})[id];
+    if (pref != null ? pref : cfg.mobile) this.setDockMobile(dock, true, false);
     this.docks.set(id, dock);
     // The app shows a notification for each new message. Inside this one page we catch those (sender + preview) for the
     // rail instead of a desktop pop-up, and keep the page's own click handler so a click opens that conversation.
@@ -1151,6 +1162,23 @@ class Manager {
     wc.setWindowOpenHandler(({ url: u }) => { this.open({ url: u, profile }); return { action: 'deny' }; });
     wc.loadURL(cfg.url).catch((e) => log(`${cfg.name} didn't load: ${e.message}`));
     return dock;
+  }
+
+  // A docked app in the narrow panel can use the site's phone layout: phone user agent, touch, phone-sized screen hints.
+  setDockMobile(dock, on, reload) {
+    const wc = dock.view.webContents;
+    const major = process.versions.chrome.split('.')[0];
+    const ua = on ? `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Mobile Safari/537.36` : this.userAgent;
+    const meta = on ? { ...this.uaMetadata, platform: 'Android', platformVersion: '14.0.0', architecture: '', model: 'Pixel 8', mobile: true, bitness: '' } : this.uaMetadata;
+    const cdp = (m, p) => wc.debugger.sendCommand(m, p).catch(() => {});
+    try { if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); } catch (_) { /* already */ }
+    wc.setUserAgent(ua);
+    cdp('Emulation.setUserAgentOverride', { userAgent: ua, userAgentMetadata: meta });
+    cdp('Emulation.setTouchEmulationEnabled', { enabled: on, maxTouchPoints: on ? 5 : 0 });
+    dock.mobile = on;
+    this.tide.dockMobile = { ...(this.tide.dockMobile || {}), [dock.id]: on };
+    this.save();
+    if (reload) wc.reload();
   }
 
   openDock(id, force, itemId) {
