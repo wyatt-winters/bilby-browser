@@ -13,6 +13,8 @@ main{max-width:1180px;margin:0 auto;padding:44px 40px 60px;animation:in .55s cub
 header{display:flex;align-items:flex-start;gap:20px;margin-bottom:30px}
 header .grow{flex:1;min-width:0}
 h1{font:600 52px/1.05 "InterB",system-ui;letter-spacing:-1.5px;margin:0 0 10px;display:block}
+#you{cursor:text;border-bottom:2px dashed transparent;transition:border-color .2s} #you:hover{border-color:#2DE1FF66}
+.nameedit{font:inherit;letter-spacing:inherit;color:var(--text);background:transparent;border:0;border-bottom:2px solid #2DE1FF;outline:none;width:8ch}
 h1 em{font-style:normal;background:linear-gradient(90deg,#2DE1FF,#7aeeff);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 30px #2DE1FF33}
 .sub{color:var(--muted);font-size:14.5px}
 .find{display:flex;align-items:center;gap:10px;height:40px;padding:0 10px 0 14px;border-radius:8px;border:1px solid var(--line2);background:#ffffff06;color:var(--muted);cursor:pointer;min-width:300px;transition:border-color .2s,box-shadow .2s}
@@ -83,14 +85,26 @@ const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return !t ? '' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
 const icon = (t) => t.favicon && t.favicon !== 'bilby' ? `<img src="${esc(t.favicon)}" style="width:16px;height:16px;border-radius:4px">` : '<img src="bilby://assets/bilby-48.png" style="width:16px;height:16px;border-radius:50%">';
+let you = '';
 function greet() {
   const h = new Date().getHours();
   const part = h < 5 ? 'Night' : h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : h < 21 ? 'Evening' : 'Night';
-  document.getElementById('hello').innerHTML = `${part} <em>tide,</em> Wyatt.`;
+  document.getElementById('hello').innerHTML = `${part} <em>tide,</em> <span id="you" title="Click to change your name">${esc(you)}</span>.`;
+  document.getElementById('you').onclick = rename;
+}
+// Click your name to change it (it's who Bilby greets).
+function rename() {
+  const el = document.getElementById('you');
+  const inp = document.createElement('input'); inp.value = you; inp.maxLength = 40; inp.className = 'nameedit';
+  el.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const save = async (ok) => { if (done) return; done = true; if (ok && inp.value.trim()) you = await P.ask('tide.setName', inp.value.trim()); greet(); };
+  inp.onkeydown = (e) => { if (e.key === 'Enter') save(true); if (e.key === 'Escape') save(false); };
+  inp.onblur = () => save(true);
 }
 async function draw() {
-  greet();
   const [d, st] = await Promise.all([P.ask('tide'), P.ask('stats')]);
+  if (!document.querySelector('.nameedit')) { you = d.userName || ''; greet(); }
   const tabs = d.tabs.filter((t) => !/^bilby:\/\/newtab/.test(t.url || ''));
   const swells = d.swells.filter((s) => s.count);
   const riding = tabs.filter((t) => t.riding).length;
@@ -115,16 +129,18 @@ async function draw() {
   const bilbys = tabs.filter((t) => t.agent);
   const muse = document.getElementById('muse');
   const m = d.muse || {};
-  const text = d.mine && !m.connected
+  const text = d.mac ? 'Muse lives in your side panel: open him from Docked under Shore, or right here. Signed in to more than one Muse? Switch accounts from the arrow next to his name.'
+    : d.mine && !m.connected
     ? (m.connecting ? 'Connecting Muse…' : m.error ? m.error : "Muse isn't connected to this browser. Connect him and he works in his own Bilby tabs, signed in as himself, right next to yours. You can pause him or grab any of his tabs, and anything that pays, sends or deletes waits for your OK.")
     : bilbys.length ? `Bilby has ${bilbys.length} wave${bilbys.length === 1 ? '' : 's'} out${riding ? ` and is riding ${riding === 1 ? 'one' : riding} right now` : ''}. ${d.control === 'human' ? "He's paused while you have the wheel." : 'Grab any of them to take over.'}`
       : "Bilby has no waves out. When he opens one, it lands in his own swell.";
-  const linked = !d.mine || m.connected;
+  const linked = !d.mac && (!d.mine || m.connected);
   muse.innerHTML = `<svg class="spark" viewBox="0 0 24 24"><path d="M12 2l2 6.5L20.5 11 14 13.5 12 20l-2-6.5L3.5 11 10 8.5z"/></svg><div class="label">Muse — your co-pilot</div><p>${esc(text)}</p>
-    ${linked ? `<button class="cta" id="watch" ${bilbys.length ? '' : 'disabled'}>Watch Bilby swell →</button>` : `<button class="cta" id="connect" ${m.connecting ? 'disabled' : ''}>${m.connecting ? 'Connecting…' : 'Connect Muse'}</button>`}
-    <div class="foot"><span>${d.mine ? (m.connected ? 'Muse is connected' : 'Muse is not connected') : 'Watching Bilby swell'}</span>
+    ${linked ? `<button class="cta" id="watch" ${bilbys.length ? '' : 'disabled'}>Watch Bilby swell →</button>` : d.mac ? `<button class="cta" id="openmuse">Open Muse →</button>` : `<button class="cta" id="connect" ${m.connecting ? 'disabled' : ''}>${m.connecting ? 'Connecting…' : 'Connect Muse'}</button>`}
+    <div class="foot" ${d.mac ? 'style="display:none"' : ''}><span>${d.mine ? (m.connected ? 'Muse is connected' : 'Muse is not connected') : 'Watching Bilby swell'}</span>
       ${d.mine ? `<span class="tog ${m.connected ? 'on' : ''}" id="link" title="${m.connected ? 'Disconnect Muse' : 'Connect Muse'}" style="cursor:pointer"></span>` : `<span class="tog ${bilbys.length ? 'on' : ''}"></span>`}</div>`;
   if (bilbys.length && document.getElementById('watch')) document.getElementById('watch').onclick = () => P.ask('tide.switch', (bilbys.find((t) => t.riding) || bilbys[0]).id);
+  if (document.getElementById('openmuse')) document.getElementById('openmuse').onclick = () => P.ask('tide.dock', 'muse');
   if (document.getElementById('connect')) document.getElementById('connect').onclick = () => { P.ask('muse.connect').then(draw); setTimeout(draw, 300); };
   if (document.getElementById('link')) document.getElementById('link').onclick = () => P.ask(m.connected ? 'muse.disconnect' : 'muse.connect').then(draw);
   // riding now

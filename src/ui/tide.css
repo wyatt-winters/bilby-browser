@@ -282,3 +282,16 @@ body.mac #railHead{padding-left:84px}
 body.mac #railHead #word{display:none}
 body.mac.slim #railHead{padding:34px 0 0;height:84px;justify-content:center}
 body.mac.railhidden #toolbar{padding-left:84px}
+
+.dock .acct{color:var(--muted);font-size:12px}
+.dock .acctbtn{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;color:var(--muted);flex:none}
+.dock .acctbtn:hover{background:var(--hover);color:var(--text)} .dock .acctbtn svg{width:13px;height:13px}
+body.slim .dock .acctbtn{display:none}
+
+#askPanel{left:50%;top:90px;width:340px;transform:translateX(-50%);padding:16px;border-radius:var(--r2)}
+.asktitle{font-weight:600;margin-bottom:10px}
+#askIn{width:100%;height:36px;border-radius:var(--r1);border:1px solid var(--line2);background:var(--bg);color:var(--text);padding:0 10px;font:14px "InterB",system-ui;outline:none}
+#askIn:focus{border-color:var(--teal)}
+.askrow{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.askrow button{height:32px;padding:0 14px;border-radius:var(--r1);border:1px solid var(--line2);color:var(--text)}
+.askrow .primary{background:var(--teal);color:#0B1226;border-color:var(--teal);font-weight:600}

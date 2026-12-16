@@ -251,6 +251,7 @@ browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;p
 <div class="panel" id="permPanel"></div>
 <div class="panel" id="sitePanel"></div>
 <div class="panel" id="ctx"></div>
+<div class="panel" id="askPanel"><div class="asktitle" id="askTitle"></div><input id="askIn" maxlength="40" spellcheck="false"><div class="askrow"><button id="askNo">Cancel</button><button id="askOk" class="primary">Save</button></div></div>
 <div class="panel" id="switcher"><div class="swhead"><img src="../assets/bilby-48.png" alt=""><input id="swIn" placeholder="Find a wave, a page you've seen, or a bookmark" spellcheck="false" autocomplete="off"><kbd>Esc</kbd></div><div id="swList"></div><div class="swfoot"><span>↑↓ Navigate</span><span>↵ Open</span><span>Esc Close</span></div></div>
 <div id="tide"></div>
 
@@ -393,12 +394,13 @@ function renderMenu() {
     (S.sidePanel ? '<div class="sep"></div>' + item('closeSidePanel', 'Close side panel (' + esc(S.sidePanel) + ')', '') : '') +
     '<div class="sep"></div>' + item('find', 'Find in page', 'Ctrl+F') +
     `<div class="zoomrow"><span class="grow">Zoom</span><button class="zb" data-c="zoomOut">−</button><span style="min-width:42px;text-align:center">${z}%</span><button class="zb" data-c="zoomIn">+</button></div>` +
-    (S.mine ? '<div class="sep"></div>' + (S.muse && S.muse.connected ? item('museDisconnect', 'Disconnect Muse', '') : item('museConnect', 'Connect Muse', '')) : '') +
-    '<div class="sep"></div>' + item('page:settings', 'Settings', '') + item('devtools', 'Developer tools', 'F12') + item('page:about', 'About Bilby Browser', '');
+    (S.mine && !S.mac ? '<div class="sep"></div>' + (S.muse && S.muse.connected ? item('museDisconnect', 'Disconnect Muse', '') : item('museConnect', 'Connect Muse', '')) : '') +
+    '<div class="sep"></div>' + item('username', `Your name: ${esc(S.userName || '')}`, '') + item('page:settings', 'Settings', '') + item('devtools', 'Developer tools', 'F12') + item('page:about', 'About Bilby Browser', '');
   for (const r of $('menuPanel').querySelectorAll('[data-c]')) r.onclick = () => {
     const c = r.dataset.c;
     if (c.startsWith('zoom')) { B.send(c); setTimeout(renderMenu, 60); return; }
     closePanels();
+    if (c === 'username') return askText('Your name (Bilby greets you with it)', S.userName, (n) => B.send('userName', n));
     if (c.startsWith('page:')) B.send('go', 'bilby://' + c.slice(5)); else B.send(c);
   };
 }
@@ -711,6 +713,7 @@ function renderRail() {
 const DOCK_ICONS = {
   messages: ['linear-gradient(135deg,#2DE1FF,#1a8fff)', '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'],
   slack: ['linear-gradient(135deg,#FF6B5E,#c77dff)', '<path d="M9 4v16M15 4v16M4 9h16M4 15h16"/>'],
+  muse: ['linear-gradient(135deg,#C78BFF,#2DE1FF)', '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'],
 };
 function dockEl(docks) {
   const d = document.createElement('section'); d.className = 'dock';
@@ -719,17 +722,41 @@ function dockEl(docks) {
     const fresh = (m.items || []).filter((x) => !x.seen);
     const ic = DOCK_ICONS[m.id] || DOCK_ICONS.messages;
     return `<div class="app${m.open ? ' on' : ''}" data-app="${m.id}" title="${esc(m.name)}: open in the side panel"><span class="appic" style="background:${ic[0]}"><svg viewBox="0 0 24 24">${ic[1]}</svg></span>
-      <span class="t">${esc(m.name)}</span>${m.unread ? `<b class="unread">${m.unread}</b>` : m.dot ? '<b class="unread dot"></b>' : m.loaded ? '' : '<span class="sub">loading…</span>'}</div>
+      <span class="t">${esc(m.name)}${m.id === 'muse' && S.museAccounts ? `<span class="acct"> · ${esc((S.museAccounts.list.find((a) => a.id === S.museAccounts.active) || {}).label || '')}</span>` : ''}</span>${m.id === 'muse' ? '<button class="acctbtn" title="Muse accounts: switch, add, sign out"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>' : ''}${m.unread ? `<b class="unread">${m.unread}</b>` : m.dot ? '<b class="unread dot"></b>' : m.loaded ? '' : '<span class="sub">loading…</span>'}</div>
       ${fresh.slice(0, 3).map((x) => `<div class="text" data-app="${m.id}" data-m="${x.id}" title="Open this conversation"><div class="who"><b>${esc(x.title)}</b><span>${ago(x.time)}</span></div><div class="body">${esc(x.body)}</div></div>`).join('')}`;
   }).join('');
   for (const a of d.querySelectorAll('.app')) {
-    a.onclick = () => B.send('dock', a.dataset.app);
-    a.oncontextmenu = (e) => { e.preventDefault(); const m = docks.find((x) => x.id === a.dataset.app);
+    a.onclick = (e) => { if (e.target.closest('.acctbtn')) { const r = e.target.closest('.acctbtn').getBoundingClientRect(); return museAccountsMenu(r.left, r.bottom + 4); } B.send('dock', a.dataset.app); };
+    a.oncontextmenu = (e) => { e.preventDefault(); if (a.dataset.app === 'muse') return museAccountsMenu(e.clientX, e.clientY); const m = docks.find((x) => x.id === a.dataset.app);
       ctxMenu([{ label: m.mobile ? 'Use the desktop layout' : 'Use the phone layout (fits the panel)', run: () => B.send('dockLayout', { app: m.id, mobile: !m.mobile }) },
         { label: m.open ? 'Close the panel' : 'Open in the panel', run: () => B.send('dock', m.id) }], e.clientX, e.clientY); };
   }
   for (const t of d.querySelectorAll('.text')) t.onclick = () => B.send('dockOpen', { app: t.dataset.app, id: Number(t.dataset.m) });
   return d;
+}
+
+function askText(title, value, done) {
+  closePanels();
+  const p = $('askPanel');
+  $('askTitle').textContent = title; $('askIn').value = value || '';
+  p.classList.add('open'); document.body.classList.add('overlay'); B.send('overlay', true);
+  $('askIn').focus(); $('askIn').select();
+  const finish = (ok) => { const v = $('askIn').value.trim(); closePanels(); if (ok && v) done(v); };
+  $('askOk').onclick = () => finish(true); $('askNo').onclick = () => finish(false);
+  $('askIn').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
+}
+
+// Muse accounts: each one keeps its own sign-in; switch between them, add one, or sign out of the current one.
+function museAccountsMenu(x, y) {
+  const A = S.museAccounts || { list: [], active: null };
+  const cur = A.list.find((a) => a.id === A.active) || { label: 'Muse' };
+  ctxMenu([
+    ...A.list.map((a) => ({ label: (a.id === A.active ? '✓ ' : '   ') + a.label, run: () => a.id !== A.active && B.send('museAccount', { op: 'switch', id: a.id }) })),
+    '-',
+    { label: 'Sign in to another Muse account', run: () => B.send('museAccount', { op: 'add' }) },
+    { label: `Rename "${cur.label}"`, run: () => askText('Name for this Muse account', cur.label, (n) => B.send('museAccount', { op: 'rename', label: n })) },
+    { label: `Sign out of "${cur.label}"`, run: () => B.send('museAccount', { op: 'signout' }) },
+  ], x, y);
 }
 
 // A collapsed swell shows a little stack of its pages.

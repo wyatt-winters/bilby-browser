@@ -299,7 +299,9 @@ class Manager {
       profiles: this.profileState(), sidePanel: this.sidePanel ? this.sidePanel.name : null,
       muse: MINE ? { ...(this.museState || {}), connected: !!this.museApi } : { connected: true, own: true },
       swells: this.swellList(), split: this.split, theme: this.tide.theme, rail: this.tide.rail, panelW: this.sidePanel ? this.panelWidth((this.win ? this.win.getContentBounds().width : 1200) - this.rect.x) : 0,
-      docks: MINE ? ['messages', 'slack'].map((id) => { const d = this.docks && this.docks.get(id); return { id, name: d ? d.name : id === 'slack' ? 'Slack' : 'Messages',
+      userName: this.userName(),
+      museAccounts: MINE ? { list: (this.tide.museAccounts || []).map(({ id, label }) => ({ id, label })), active: this.museAccount().id } : null,
+      docks: MINE ? ['muse', 'messages', 'slack'].map((id) => { const d = this.docks && this.docks.get(id); return { id, name: d ? d.name : ({ slack: 'Slack', muse: 'Muse' })[id] || 'Messages',
         unread: d ? d.unread : 0, dot: d ? d.dot : false, mobile: !!(d && d.mobile), loaded: !!(d && d.loaded), open: !!(this.sidePanel && this.sidePanel.app === id),
         items: d ? d.items.map(({ id: i, title, body, time, seen }) => ({ id: i, title, body, time, seen })) : [] }; }) : [],
     });
@@ -327,6 +329,8 @@ class Manager {
       case 'dockLayout': if (arg && this.docks && this.docks.get(String(arg.app))) { this.setDockMobile(this.docks.get(String(arg.app)), !!arg.mobile, true); this.paintUi(); } break;
       case 'museConnect': this.museConnect(); break;
       case 'museDisconnect': this.museDisconnect(); break;
+      case 'museAccount': this.museAccountOp(arg); break;
+      case 'userName': this.setUserName(arg); break;
       case 'newSwell': { const colors = ['#2DE1FF', '#FF6B5E', '#f2b632', '#34d399', '#a78bfa', '#ff8be8']; this.swells.push({ id: 'w' + Date.now().toString(36), name: String(arg || `Swell ${this.swells.length + 1}`).slice(0, 40), color: colors[this.swells.length % colors.length], collapsed: false, keep: true }); this.save(); this.paintUi(); break; }
       case 'split': this.splitWith(Number(arg)); break;
       case 'unsplit': this.split = null; this.showTab(this.tabs.get(this.active)); this.save(); break;
@@ -562,10 +566,12 @@ class Manager {
         const tabs = this.order.map((id) => this.tabs.get(id)).filter((t) => t && t.wc !== sender).map((t) => ({ ...this.tabState(t), thumb: t.thumb || null }));
         const a = this.tabs.get(this.active);
         return { swells: this.swellList().map((x) => ({ ...x, count: tabs.filter((t) => t.swell === x.id).length })), tabs,
-          mine: MINE, control: this.control, muse: MINE ? { ...(this.museState || {}), connected: !!this.museApi } : { connected: true }, blocked: a && !a.sleeping ? (this.blocker.counts(a.wc.id).total || 0) : 0 };
+          mine: MINE, mac: MAC, control: this.control, userName: this.userName(), muse: MINE ? { ...(this.museState || {}), connected: !!this.museApi } : { connected: true }, blocked: a && !a.sleeping ? (this.blocker.counts(a.wc.id).total || 0) : 0 };
       }
       case 'muse.connect': await this.museConnect(); return true;
       case 'muse.disconnect': await this.museDisconnect(); return true;
+      case 'tide.dock': this.openDock(String(arg), true); return true;
+      case 'tide.setName': this.setUserName(arg); return this.userName();
       case 'tide.switch': { const t = this.tabs.get(Number(arg)); if (t) this.showTab(t); return true; }
       case 'tide.close': this.close(Number(arg)); return true;
       case 'tide.switcher': this.uiOverlay('switcher'); return true;
@@ -1212,13 +1218,23 @@ class Manager {
     const APPS = {
       messages: { name: 'Messages', url: process.env.BILBY_MESSAGES_URL || 'https://messages.google.com/web/conversations' },
       slack: { name: 'Slack', url: process.env.BILBY_SLACK_URL || 'https://app.slack.com/client', mobile: true },
+      // Muse (muse.ai): each Muse account Wyatt signs in to lives in its own storage, so he can switch, add or sign out.
+      muse: { name: 'Muse', url: process.env.BILBY_MUSE_URL || 'https://muse.ai/', own: true },
     };
     const cfg = APPS[id];
     this.docks = this.docks || new Map();
     if (!MINE || !cfg || this.docks.has(id) || !this.win) return this.docks.get(id);
     const profile = this.settings().defaultProfile;
     this.prepareSession(profile);
-    const ses = session.fromPartition(partition(profile));
+    let ses = session.fromPartition(partition(profile));
+    if (cfg.own) {
+      ses = session.fromPartition(`persist:muse-${this.museAccount().id}`);
+      ses.setUserAgent(this.userAgent);
+      // Muse may use the mic (voice) or show notifications; nothing else is granted.
+      const ok = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen']);
+      ses.setPermissionRequestHandler((_wc, perm, cb) => cb(ok.has(perm)));
+      ses.setPermissionCheckHandler((_wc, perm) => ok.has(perm));
+    }
     const view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     view.setBackgroundColor('#ffffff');
     const wc = view.webContents;
@@ -1259,9 +1275,61 @@ class Manager {
       dock.unread = m ? Number(m[1]) : 0; dock.dot = !m && /^\s*[*!]/.test(title || '');
       this.paintUi();
     });
-    wc.setWindowOpenHandler(({ url: u }) => { this.open({ url: u, profile }); return { action: 'deny' }; });
+    // Muse's sign-in pop-ups stay real pop-ups in Muse's own storage (so the sign-in lands in that Muse account).
+    wc.setWindowOpenHandler(({ url: u }) => {
+      if (cfg.own) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true, title: 'Sign in to Muse' } };
+      this.open({ url: u, profile }); return { action: 'deny' };
+    });
     wc.loadURL(cfg.url).catch((e) => log(`${cfg.name} didn't load: ${e.message}`));
     return dock;
+  }
+
+  // The name of the person using this browser (home page greeting etc.): set by them, else their computer's name for them.
+  userName() {
+    if (this.tide.userName) return this.tide.userName;
+    let full = '';
+    try { full = require('child_process').execFileSync(MAC ? 'id' : 'getent', MAC ? ['-F'] : ['passwd', require('os').userInfo().username], { timeout: 2000 }).toString().trim(); } catch (_) { /* none */ }
+    if (!MAC) full = (full.split(':')[4] || '').split(',')[0];
+    const first = (full.trim().split(/\s+/)[0] || require('os').userInfo().username || 'there');
+    return first.charAt(0).toUpperCase() + first.slice(1);
+  }
+  setUserName(n) { this.tide.userName = String(n || '').trim().slice(0, 40) || null; this.save(); this.paintUi(); }
+
+  // ---- Muse accounts (the docked Muse): switch, add, sign out ----
+  museAccount() {
+    const t = this.tide;
+    if (!Array.isArray(t.museAccounts) || !t.museAccounts.length) { t.museAccounts = [{ id: 'a1', label: 'Muse' }]; t.museActive = 'a1'; this.save(); }
+    return t.museAccounts.find((a) => a.id === t.museActive) || t.museAccounts[0];
+  }
+  museReload(open) {
+    const d = this.docks && this.docks.get('muse');
+    if (d) {
+      if (this.sidePanel && this.sidePanel.app === 'muse') this.closeSidePanel(true);
+      try { d.view.webContents.close(); } catch (_) { /* gone */ }
+      this.docks.delete('muse');
+    }
+    if (open) this.openDock('muse', true); else this.paintUi();
+  }
+  museAccountOp(arg) {
+    if (!arg) return;
+    const t = this.tide; this.museAccount();
+    if (arg.op === 'switch' && t.museAccounts.some((a) => a.id === arg.id)) { t.museActive = arg.id; this.save(); this.museReload(true); }
+    else if (arg.op === 'add') {
+      const id = 'a' + Date.now().toString(36);
+      t.museAccounts.push({ id, label: `Muse ${t.museAccounts.length + 1}` }); t.museActive = id; this.save(); this.museReload(true);
+    } else if (arg.op === 'rename') { const a = this.museAccount(); a.label = String(arg.label || a.label).slice(0, 40); this.save(); this.paintUi(); }
+    else if (arg.op === 'signout') {
+      // Sign out = forget everything that Muse account stored on this computer (cookies, logins, cache).
+      const a = this.museAccount();
+      const ses = session.fromPartition(`persist:muse-${a.id}`);
+      Promise.all([ses.clearStorageData(), ses.clearCache(), ses.clearAuthCache()]).catch(() => {}).then(() => {
+        t.museAccounts = t.museAccounts.filter((x) => x.id !== a.id);
+        if (!t.museAccounts.length) t.museAccounts = [{ id: 'a' + Date.now().toString(36), label: 'Muse' }];
+        t.museActive = t.museAccounts[0].id; this.save();
+        log(`signed out of a Muse account; ${t.museAccounts.length} left`);
+        this.museReload(true);
+      });
+    }
   }
 
   // A docked app in the narrow panel can use the site's phone layout: phone user agent, touch, phone-sized screen hints.
