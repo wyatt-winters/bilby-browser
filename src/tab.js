@@ -62,13 +62,18 @@ class Tab {
         // accepts Firefox, so on accounts.google.com the tab identifies as Firefox, everywhere else as Chrome.
         // In Wyatt's copy the sign-in pages also get a plain page: no debugger attached and none of our page scripts,
         // like a normal browser window (Google treats a debugger-attached page as software automation).
-        const g = /^https:\/\/accounts\.google\.com\//.test(e.url || '');
+        // The whole Google family keeps one identity, or a session made during sign-in is thrown away on the next page.
+        let h = ''; try { h = new URL(e.url).hostname; } catch (_) { /* about: */ }
+        const g = this.m.googleHost(h);
+        const plain = this.m.mine && /^accounts\.google\./.test(h);
         if (g !== !!this.googleUa) {
           this.googleUa = g;
           wc.setUserAgent(g ? this.m.googleUA : this.m.userAgent);
-          if (this.m.mine && g) { try { if (wc.debugger.isAttached()) wc.debugger.detach(); } catch (_) { /* gone */ } }
-          else if (this.m.mine && !g) { try { if (!wc.debugger.isAttached()) this.attachDebugger(); } catch (err) { this.m.log(`tab ${this.id}: debugger: ${err.message}`); } }
-          else this.cdp('Emulation.setUserAgentOverride', g ? { userAgent: this.m.googleUA } : { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
+          if (wc.debugger.isAttached()) this.cdp('Emulation.setUserAgentOverride', g ? { userAgent: this.m.googleUA } : { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
+        }
+        if (plain && wc.debugger.isAttached()) { try { wc.debugger.detach(); } catch (_) { /* gone */ } }
+        else if (!plain && this.m.mine && !wc.debugger.isAttached()) {
+          try { this.attachDebugger(); } catch (err) { this.m.log(`tab ${this.id}: debugger: ${err.message}`); }
         }
       }
     });
@@ -128,7 +133,7 @@ class Tab {
         await this.cdp('Log.enable').catch(() => {});
       }
       await this.cdp('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {});
-      await this.cdp('Emulation.setUserAgentOverride', { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
+      await this.cdp('Emulation.setUserAgentOverride', this.googleUa ? { userAgent: this.m.googleUA } : { userAgent: this.m.userAgent, userAgentMetadata: this.m.uaMetadata }).catch(() => {});
       await this.cdp('Page.addScriptToEvaluateOnNewDocument', { source: stealth, runImmediately: true });
       await this.cdp('Page.addScriptToEvaluateOnNewDocument', { source: AGENT_SRC, worldName: WORLD, runImmediately: true });
       const tree = await this.cdp('Page.getFrameTree');

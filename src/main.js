@@ -87,6 +87,7 @@ class Manager {
   }
 
   settings() { return config.settings(); }
+  googleHost(h) { return Blocker.GOOGLE_HOST.test(h || ''); }
 
   // Panels and docked apps look like a regular Chrome window to sites (same as tabs), so Google sign-in isn't refused
   // as "this browser may not be secure".

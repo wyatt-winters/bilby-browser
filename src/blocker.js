@@ -17,6 +17,10 @@ const TYPES = {
   webSocket: 'websocket', other: 'other',
 };
 
+// Google's own sites (sign-in hands the session across these): same browser identity everywhere, cookies untouched.
+const GOOGLE_HOST = /(^|\.)(google\.[a-z]{2,3}(\.[a-z]{2})?|youtube\.com|gmail\.com)$/i;
+const hostOfUrl = (u) => { try { return new URL(u).hostname; } catch (_) { return ''; } };
+
 class Blocker {
   constructor(log = () => {}, onBlocked = () => {}) {
     this.log = log;
@@ -125,6 +129,7 @@ class Blocker {
         const s = settings().blocking;
         const id = details.webContentsId;
         if (details.resourceType === 'mainFrame') {
+          if (GOOGLE_HOST.test(hostOfUrl(details.url))) return cb({});
           if (s.stripTrackingParams) {
             const clean = stripParams(details.url);
             if (clean !== details.url) { this.stat(id).params++; this.onBlocked('params'); return cb({ redirectURL: clean }); }
@@ -132,6 +137,7 @@ class Blocker {
           return cb({});
         }
         if (!s.enabled || !/^https?:|^wss?:/.test(details.url)) return cb({});
+        if (/^accounts\.google\./.test(hostOfUrl(this.topUrl.get(id) || ''))) return cb({});   // never break Google sign-in
         const host = this.pageHost(id, details);
         if (host && this.allowed(host)) return cb({});
         const source = this.topUrl.get(id) || details.referrer || details.url;
@@ -151,14 +157,14 @@ class Blocker {
 
     // Cross-site cookies: "block-all" strips them from every cross-site subresource.
     ses.webRequest.onBeforeSendHeaders((details, cb) => {
-      if (this.googleUA && /^https:\/\/accounts\.google\.com\//.test(details.url)) {    // see tab.js: sign in as Firefox
+      if (this.googleUA && GOOGLE_HOST.test(hostOfUrl(details.url))) {    // see tab.js: Google sites see Firefox
         const h = {};
         for (const [k, v] of Object.entries(details.requestHeaders)) if (!/^sec-ch-ua/i.test(k) && k.toLowerCase() !== 'user-agent') h[k] = v;
         h['User-Agent'] = this.googleUA;
         return cb({ requestHeaders: h });
       }
       const s = settings().blocking;
-      if (s.thirdPartyCookies === 'block-all' && details.resourceType !== 'mainFrame' && this.crossSite(details)) {
+      if (s.thirdPartyCookies === 'block-all' && details.resourceType !== 'mainFrame' && this.crossSite(details) && !GOOGLE_HOST.test(hostOfUrl(details.url))) {
         const h = { ...details.requestHeaders };
         for (const k of Object.keys(h)) if (k.toLowerCase() === 'cookie') { delete h[k]; this.stat(details.webContentsId).cookies++; }
         return cb({ requestHeaders: h });
@@ -179,7 +185,7 @@ class Blocker {
         return cb({ responseHeaders: h });
       }
       const s = settings().blocking;
-      if (s.thirdPartyCookies === 'block-all' && details.resourceType !== 'mainFrame' && this.crossSite(details)) {
+      if (s.thirdPartyCookies === 'block-all' && details.resourceType !== 'mainFrame' && this.crossSite(details) && !GOOGLE_HOST.test(hostOfUrl(details.url))) {
         const h = { ...details.responseHeaders };
         for (const k of Object.keys(h)) if (k.toLowerCase() === 'set-cookie') delete h[k];
         return cb({ responseHeaders: h });
@@ -220,4 +226,5 @@ function stripParams(url) {
   return changed ? u.toString() : url;
 }
 
+Blocker.GOOGLE_HOST = GOOGLE_HOST;
 module.exports = { Blocker, stripParams };
