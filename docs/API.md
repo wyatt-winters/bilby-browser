@@ -133,7 +133,7 @@ through the Secret Service.
                 "thirdPartyCookies": "block-trackers", "stripTrackingParams": true, "cosmetic": true },
   "fingerprint": { "normalize": true },
   "searchEngine": "duckduckgo", "showBookmarks": true,
-  "workspace": { "account": "wyatt@winters-company.com", "notifications": true } }
+  "workspace": { "account": "you@yourcompany.com", "notifications": true } }
 ```
 
 Each approval can be `ask`, `allow` or `deny`. Muse's own shell is blocked from this file and the token.

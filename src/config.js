@@ -78,7 +78,7 @@ const DEFAULTS = {
   },
   fingerprint: { normalize: true },
   workspace: {           // Google Workspace
-    account: 'wyatt@winters-company.com',   // which Google account the shortcuts open
+    account: '',          // which Google account the shortcuts open (set in Settings)
     notifications: true,  // Gmail, Calendar, Chat and Meet may show desktop notifications
   },
 };
