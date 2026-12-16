@@ -15,6 +15,9 @@ const { startApi } = require('./api');
 const { normalizeUrl, sanitizeProfile, ENGINES, engine, WORKSPACE } = require('./util');
 
 const VERSION = require('../package.json').version;
+// Where new versions are published. The browser asks GitHub once at start and every 6 hours (Wyatt's copy only);
+// nothing about you is sent, and it never installs anything by itself.
+const RELEASES = 'wyatt-winters/bilby-browser';
 const argv = process.argv.slice(1);
 // Headless = the same window, shown on an invisible X display (the launcher starts Xvfb for it), so pages
 // render, take input and screenshot exactly as when Wyatt watches. Chromium skips work for hidden windows.
@@ -301,7 +304,7 @@ class Manager {
       profiles: this.profileState(), sidePanel: this.sidePanel ? this.sidePanel.name : null,
       muse: MINE ? { ...(this.museState || {}), connected: !!this.museApi } : { connected: true, own: true },
       swells: this.swellList(), split: this.split, theme: this.tide.theme, rail: this.tide.rail, panelW: this.sidePanel ? this.panelWidth((this.win ? this.win.getContentBounds().width : 1200) - this.rect.x) : 0,
-      userName: this.userName(),
+      userName: this.userName(), update: this.update && this.update.version ? this.update : null, version: VERSION,
       museAccounts: MINE ? { list: (this.tide.museAccounts || []).map(({ id, label }) => ({ id, label })), active: this.museAccount().id } : null,
       docks: MINE ? this.dockList().map(({ id, name, url }) => { const d = this.docks && this.docks.get(id); return { id, name, url: url || null,
         unread: d ? d.unread : 0, dot: d ? d.dot : false, mobile: !!(d && d.mobile), loaded: !!(d && d.loaded), started: !!d, open: !!(this.sidePanel && this.sidePanel.app === id),
@@ -333,6 +336,8 @@ class Manager {
       case 'museDisconnect': this.museDisconnect(); break;
       case 'museAccount': this.museAccountOp(arg); break;
       case 'dockAdd': this.dockAdd(arg); break;
+      case 'checkUpdate': this.checkUpdate(true); break;
+      case 'getUpdate': if (this.update && this.update.file) this.installUpdate(); else if (this.update) this.open({ url: this.update.page }); break;
       case 'dockRemove': this.dockRemove(String(arg)); break;
       case 'userName': this.setUserName(arg); break;
       case 'newSwell': { const colors = ['#2DE1FF', '#FF6B5E', '#f2b632', '#34d399', '#a78bfa', '#ff8be8']; this.swells.push({ id: 'w' + Date.now().toString(36), name: String(arg || `Swell ${this.swells.length + 1}`).slice(0, 40), color: colors[this.swells.length % colors.length], collapsed: false, keep: true }); this.save(); this.paintUi(); break; }
@@ -1301,6 +1306,109 @@ class Manager {
   }
   setUserName(n) { this.tide.userName = String(n || '').trim().slice(0, 40) || null; this.save(); this.paintUi(); }
 
+  // ---- updates: is there a newer Bilby Browser on GitHub? ----
+  async checkUpdate(manual) {
+    if (!MINE) return;
+    const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number);
+      for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+    try {
+      const r = await net.fetch(process.env.BILBY_UPDATE_API || `https://api.github.com/repos/${RELEASES}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': `BilbyBrowser/${VERSION}` } });
+      if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+      const rel = await r.json();
+      const latest = String(rel.tag_name || '').replace(/^v/, '');
+      if (!latest || !newer(latest, VERSION)) { this.update = { current: true, checked: Date.now() }; if (manual) this.notice(`You're up to date (${VERSION}).`); this.paintUi(); return; }
+      // The file for this computer. (The full Linux desk package isn't published, so that one gets the release page.)
+      const desk = process.platform === 'linux' && fs.existsSync('/usr/lib/bilby-browser/bilby-service.py');
+      const want = MAC ? /mac-arm64\.zip$/ : WIN ? /windows-x64\.zip$/ : desk ? /bilby-browser-desktop_.*_amd64\.deb$/
+        : new RegExp(`chromebook_.*_${process.arch === 'arm64' ? 'arm64' : 'amd64'}\\.deb$`);
+      const asset = want && (rel.assets || []).find((a) => want.test(a.name));
+      this.update = { version: latest, url: asset ? asset.browser_download_url : rel.html_url, page: rel.html_url, file: asset ? asset.name : null,
+        size: asset ? asset.size : 0, digest: asset && asset.digest ? String(asset.digest) : null };
+      log(`update available: ${latest} (this is ${VERSION})`);
+      this.paintUi();
+    } catch (e) {
+      log(`update check: ${e.message}`);
+      if (manual) this.notice("Couldn't check for updates right now.");
+    }
+  }
+  // One click: download the new version, check it, put it in place, restart.
+  async installUpdate() {
+    const u = this.update;
+    if (!u || !u.file || u.stage === 'downloading' || u.stage === 'installing') return;
+    const set = (k) => { Object.assign(u, k); this.paintUi(); };
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'bilby-update-'));
+    const file = path.join(dir, u.file);
+    try {
+      if (!/^https:\/\/github\.com\//.test(u.url) && !process.env.BILBY_UPDATE_API) throw new Error('unexpected download address');
+      set({ stage: 'downloading', progress: 0, error: null });
+      const r = await net.fetch(u.url, { headers: { 'User-Agent': `BilbyBrowser/${VERSION}` } });
+      if (!r.ok || !r.body) throw new Error(`download failed (${r.status})`);
+      const out = fs.createWriteStream(file);
+      const hash = require('crypto').createHash('sha256');
+      let got = 0, last = 0;
+      for await (const chunk of r.body) {
+        const b = Buffer.from(chunk); hash.update(b); got += b.length;
+        if (!out.write(b)) await new Promise((res) => out.once('drain', res));
+        if (u.size && Date.now() - last > 250) { last = Date.now(); set({ progress: Math.round((got / u.size) * 100) }); }
+      }
+      await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
+      if (u.size && got !== u.size) throw new Error('the download was incomplete');
+      if (u.digest && u.digest.startsWith('sha256:') && u.digest.slice(7) !== hash.digest('hex')) throw new Error("the download didn't match GitHub's checksum");
+      set({ stage: 'installing', progress: 100 });
+      await this.applyUpdate(file, dir);
+    } catch (e) {
+      log(`update failed: ${e.message}`);
+      set({ stage: 'error', error: e.message });
+      this.notice(`Update didn't finish: ${e.message}. Click Update to try again.`);
+    }
+  }
+
+  applyUpdate(file, dir) {
+    if (process.env.BILBY_UPDATE_DRYRUN) { log(`update dry run: would install ${file} (${fs.statSync(file).size} bytes)`); return Promise.resolve(); }   // tests
+    const { spawn } = require('child_process');
+    const detach = (cmd, args) => { const c = spawn(cmd, args, { detached: true, stdio: 'ignore' }); c.unref(); };
+    if (process.platform === 'linux') {
+      // .deb: admin rights through the desktop's password/fingerprint prompt (pkexec), or sudo on a Chromebook.
+      const args = ['apt-get', 'install', '-y', '--allow-downgrades', file];
+      const tryRun = (cmd, a) => new Promise((res) => execFile(cmd, a, { timeout: 600000 }, (err, _o, se) => res(err ? (se || err.message) : null)));
+      return (async () => {
+        let err = fs.existsSync('/usr/bin/pkexec') ? await tryRun('pkexec', args) : 'no pkexec';
+        if (err) err = await tryRun('sudo', ['-n', ...args]);
+        if (err) throw new Error(/dismissed|Not authorized|126|127/.test(err) ? 'the install was cancelled' : 'installing needs your password (run the update from a terminal)');
+        log('update installed, restarting');
+        app.relaunch(); app.exit(0);
+      })();
+    }
+    if (MAC) {
+      // Replace this .app with the new one once Bilby has closed, re-sign it for this Mac, open it again.
+      const bundle = process.execPath.replace(/\/Contents\/MacOS\/[^/]+$/, '');
+      const sh = path.join(dir, 'apply.sh');
+      fs.writeFileSync(sh, `#!/bin/sh
+while kill -0 ${process.pid} 2>/dev/null; do sleep 0.5; done
+cd "${dir}" && /usr/bin/ditto -xk "${file}" new || exit 1
+rm -rf "${bundle}.old" && mv "${bundle}" "${bundle}.old" && mv "new/Bilby Browser.app" "${bundle}" || { mv "${bundle}.old" "${bundle}"; exit 1; }
+/usr/bin/xattr -cr "${bundle}"; /usr/bin/codesign --force --deep -s - "${bundle}" >/dev/null 2>&1
+rm -rf "${bundle}.old"; /usr/bin/open "${bundle}"
+`, { mode: 0o755 });
+      detach('/bin/sh', [sh]); app.quit(); return Promise.resolve();
+    }
+    if (WIN) {
+      // Unzip next to the old folder, swap the files in once Bilby has closed, start it again.
+      const home = path.dirname(process.execPath);
+      const ps = path.join(dir, 'apply.ps1');
+      fs.writeFileSync(ps, `$ErrorActionPreference = 'Stop'
+Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue
+Expand-Archive -LiteralPath '${file.replace(/'/g, "''")}' -DestinationPath '${path.join(dir, 'new').replace(/'/g, "''")}' -Force
+robocopy '${path.join(dir, 'new', 'Bilby Browser').replace(/'/g, "''")}' '${home.replace(/'/g, "''")}' /MIR /NFL /NDL /NJH /NJS | Out-Null
+Start-Process -FilePath '${path.join(home, 'Bilby Browser.exe').replace(/'/g, "''")}'
+`);
+      detach('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps]); app.quit(); return Promise.resolve();
+    }
+    return Promise.reject(new Error('updates on this system are manual'));
+  }
+
+  notice(text) { if (this.ui) this.ui.webContents.send('notice', text); }
+
   // ---- the dock (under the shore): which web apps are in it ----
   dockList() {
     if (!Array.isArray(this.tide.dockApps)) this.tide.dockApps = [{ id: 'muse' }, { id: 'messages' }, { id: 'slack' }];
@@ -1598,6 +1706,7 @@ app.whenReady().then(async () => {
   if (MINE) {
     log(`ready: your own copy, ${n} tab(s) restored${m.tide.muse ? ', connecting Muse' : ''}`);
     setTimeout(() => { for (const a of m.dockList()) if (a.id !== 'muse') m.initDock(a.id); }, 2500);   // so new messages show
+    setTimeout(() => m.checkUpdate(false), 8000); setInterval(() => m.checkUpdate(false), 6 * 3600 * 1000);
     if (m.tide.muse) m.museConnect();
   }
   else {

@@ -226,6 +226,7 @@ browser-action-list::part(badge){font:700 9px/13px system-ui;border-radius:7px;p
     <button class="ib" id="dl" title="Downloads (Ctrl+J)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="badge" id="dlBadge" style="display:none"></span></button>
     <button id="prof" title="Profiles and Google account"><span class="av" id="profAv"></span></button>
     <button class="ib" id="menu" title="Menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/></svg></button>
+    <button id="updBtn" title="A new Bilby Browser is out"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span id="updText">Update</span></button>
     <div id="driver"><div id="pill"><img id="face" src="../assets/bilby-48.png" alt=""><i></i><span id="who">Bilby is driving</span></div><button id="take" title="Pause Muse (Ctrl+Shift+Space)"><svg viewBox="0 0 24 24" id="takeIcon"><path d="M9 6v12M15 6v12"/></svg><span id="takeText">Pause Muse</span></button></div>
     <div id="dragfill"></div>
     <div id="winctl">
@@ -308,6 +309,7 @@ function render() {
   $('takeText').textContent = human ? 'Resume Muse' : 'Pause Muse';
   $('takeIcon').innerHTML = human ? '<path d="M8 6l10 6-10 6z"/>' : '<path d="M9 6v12M15 6v12"/>';
   renderRail();
+  renderUpdate();
   // toolbar
   $('back').disabled = !s.canBack; $('fwd').disabled = !s.canFwd;
   $('reloadIcon').innerHTML = s.loading ? ICONS.stop : ICONS.reload;
@@ -395,11 +397,12 @@ function renderMenu() {
     '<div class="sep"></div>' + item('find', 'Find in page', 'Ctrl+F') +
     `<div class="zoomrow"><span class="grow">Zoom</span><button class="zb" data-c="zoomOut">−</button><span style="min-width:42px;text-align:center">${z}%</span><button class="zb" data-c="zoomIn">+</button></div>` +
     (S.mine && !S.mac ? '<div class="sep"></div>' + (S.muse && S.muse.connected ? item('museDisconnect', 'Disconnect Muse', '') : item('museConnect', 'Connect Muse', '')) : '') +
-    '<div class="sep"></div>' + item('username', `Your name: ${esc(S.userName || '')}`, '') + item('page:settings', 'Settings', '') + item('devtools', 'Developer tools', 'F12') + item('page:about', 'About Bilby Browser', '');
+    '<div class="sep"></div>' + item('checkUpdate', S.update ? `Get Bilby Browser ${esc(S.update.version)}` : `Check for updates (${esc(S.version || '')})`, '') + item('username', `Your name: ${esc(S.userName || '')}`, '') + item('page:settings', 'Settings', '') + item('devtools', 'Developer tools', 'F12') + item('page:about', 'About Bilby Browser', '');
   for (const r of $('menuPanel').querySelectorAll('[data-c]')) r.onclick = () => {
     const c = r.dataset.c;
     if (c.startsWith('zoom')) { B.send(c); setTimeout(renderMenu, 60); return; }
     closePanels();
+    if (c === 'checkUpdate') return B.send(S.update ? 'getUpdate' : 'checkUpdate');
     if (c === 'username') return askText('Your name (Bilby greets you with it)', S.userName, (n) => B.send('userName', n));
     if (c.startsWith('page:')) B.send('go', 'bilby://' + c.slice(5)); else B.send(c);
   };
@@ -556,6 +559,22 @@ new MutationObserver(() => {
     if (el.title && el.title.includes('Ctrl')) el.title = el.title.replace(/Ctrl\+/g, '⌘');
   }
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+
+// ---- updates + small notices ----
+function renderUpdate() {
+  const u = S.update;
+  $('updBtn').style.display = u ? 'flex' : 'none';
+  if (u) {
+    $('updText').textContent = u.stage === 'downloading' ? `Updating… ${u.progress || 0}%` : u.stage === 'installing' ? 'Installing…' : `Update to ${u.version}`;
+    $('updBtn').disabled = u.stage === 'downloading' || u.stage === 'installing';
+    $('updBtn').title = u.file ? `Bilby Browser ${u.version} is out (you have ${S.version}). Click to update and restart.` : `Bilby Browser ${u.version} is out. Click to open its download page.`;
+  }
+}
+$('updBtn').onclick = () => B.send('getUpdate');
+B.on('notice', (text) => {
+  const n = document.createElement('div'); n.className = 'notice'; n.textContent = text;
+  document.body.append(n); setTimeout(() => n.classList.add('gone'), 2600); setTimeout(() => n.remove(), 3200);
+});
 
 // ---- The Tide ----
 // The Tide: Bilby Browser's vertical wave rail, swells, tide chart, wave-switcher and split view.
